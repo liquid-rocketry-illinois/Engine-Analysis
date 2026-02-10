@@ -1,0 +1,27 @@
+-INPUT PARAMETERS-----------------
+x0 = 0 [m]
+x1 = 0.021640799999999998 [m]
+x2 = 0.0422402 [m]
+x3 = 0.08889999999999999 [m]
+Chamber Pressure = 2068428.0 [Pa]
+O/F Ratio = 1.3
+Throat Diameter = 0.036728399999999994 [m]
+Throat Area = 0.0010594827753646232 [m^2]
+Throat Contour Radius = 0.0254 [m]
+Mdot = 1.1304 [kg/s]
+Thrust = 2500 [N]
+Oxidizer = LOX
+Fuel = Isopropanol
+Specific Heat of Exhaust Gas = 3000 [kJ/kg-K]
+-From RocketCEA:------------------
+Expansion Ratio = 31.31779539645437
+Gamma = 1.1046451478749426
+C* = 1611.2491452549727 [m/s]
+Chamber Temperature = 2302.297143342466 [K]
+-END------------------------------
+
+Qdot=1.500e+05 W
+mdot=1.130e+00 kg/s
+cp=2604.4 J/kg-K
+mdot*cp=2.944e+03
+ΔT=50.94 K
