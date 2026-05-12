@@ -1,3 +1,5 @@
+#By Zachary Yashar 3/11/26
+
 import numpy as np
 import matplotlib.pyplot as plt
 from rocketcea.cea_obj import CEA_Obj
@@ -17,9 +19,9 @@ add_new_fuel('IPA70', card)
 
 cea = CEA_Obj(oxName='LOX', fuelName='IPA70')
 
-Pc = 250       # chamber pressure, psi
+Pc = 350       # chamber pressure, psi
 Pa = 14.7      # ambient pressure, psi
-MR_range = np.linspace(0.1, 4.0, 1000)
+MR_range = np.linspace(0.1, 4.0, 1000)  #range of OF ratios to sweep through
 MaxChamberTemp = 3000  # Max allowed chamber temp, K
 
 
@@ -50,7 +52,7 @@ opt_MR = MR_range[opt_index]
 opt_Isp = Isp_masked[opt_index]
 opt_temp = Tchamb_K[opt_index]
 
-print(f"Optimal MR under {MaxChamberTemp} K:", opt_MR)
+print(f"Optimal OF ratio under {MaxChamberTemp} K:", opt_MR)
 print(f"Max Isp under {MaxChamberTemp} K:", opt_Isp)
 print(f"Max Isp temp", opt_temp)
 
