@@ -6,7 +6,7 @@ from rocketcea.cea_obj_w_units import CEA_Obj
 from scipy.optimize import newton
 
 class CEA_MOC_Optimization:
-    def __init__(self, p_c = 350, p_a = 101325, r_of = 1.36, targetThrust = 4500.0, mdot = 2.0, oxidizerName = "LOX", Thrust_tol = 0.001, N_theta = 10000):
+    def __init__(self, p_c = 350, p_a = 101325, r_of = 1.36, targetThrust = 4500.0, mdot = 2.0, oxidizerName = "LOX", Thrust_tol = 0.001, N_theta = 4):
 
         #Input Variables------------------------------------------------------------------------------------------------------
         self.p_c = p_c * 6895                                                                                           #[Pa]
@@ -40,6 +40,7 @@ class CEA_MOC_Optimization:
         print(f"O/F Ratio: {self.r_of}")
         print("------------------------")
 
+#Functions for Eps Optimization
     def getAstar(self, p_c, T_c, gamma, R, mdot):
         t1 = p_c/np.sqrt(T_c)
         t2 = np.sqrt(gamma/R)
@@ -59,26 +60,6 @@ class CEA_MOC_Optimization:
 
     def getISP(self, v_e):
         return v_e/9.81
-    
-    def getNu(self, M, gamma):
-        g1 = gamma + 1
-        g2 = gamma - 1
-        m1 = (M**2) - 1
-
-        v = np.sqrt(g1/g2) * np.arctan(np.sqrt((g2/g1)*m1)) - np.arctan(np.sqrt(m1))
-        return v
-    
-    def getMu(self, nu_target, gamma):
-        """Finds Mach number for a target Prandtl-Meyer value using Newton-Raphson."""
-        if nu_target <= 0: 
-            return 1.0
-        
-        # Objective function: nu(M) - nu_target = 0
-        func = lambda M: self.getNu(M, gamma) - nu_target
-        
-        # Start the guess slightly above Mach 1
-        M = newton(func, x0=2.0)
-        return np.arcsin(1/M)
 
     def getXc(self, Astar, L_c, r, unit = 'm'):
 
@@ -105,8 +86,68 @@ class CEA_MOC_Optimization:
         
         except IndexError:
             return False
+    
+#Functions for MOC
+    def getNu(self, M, gamma):
+        g1 = gamma + 1
+        g2 = gamma - 1
+        m1 = (M**2) - 1
 
-    def OptimizeMdot(self, radius = 0.2, steps = 1000, eps = 1.0, v_e = 0.0, mdot_max = 2.0, mdot_min = 1.6, p_e = 0.0, Debug = False):
+        v = np.sqrt(g1/g2) * np.arctan(np.sqrt((g2/g1)*m1)) - np.arctan(np.sqrt(m1))
+        return v
+    
+    def getMu(self, nu_target, gamma):
+        """Finds Mach number for a target Prandtl-Meyer value using Newton-Raphson."""
+        if nu_target <= 0: 
+            return 1.0
+        
+        # Objective function: nu(M) - nu_target = 0
+        func = lambda M: self.getNu(M, gamma) - nu_target
+        
+        # Start the guess slightly above Mach 1
+        M = newton(func, x0=2.0)
+        return np.arcsin(1/M)
+ 
+    def getNewThetaNu(self, K_pos, K_neg):
+        #return (theta, nu)
+        return 0.5*(K_pos + K_neg).item(), 0.5*(K_neg - K_pos).item()
+
+    def getnewK(self, nu, theta):
+        K_neg = theta + nu
+        K_pos = theta - nu
+        return K_neg, K_pos
+
+    def getxy(self, data, origin_pos, origin_neg):
+        #Find coordinates of origin nodes
+        xpos, ypos, mupos, thetapos = data[origin_pos, 1], data[origin_pos, 2], data[origin_pos, 5], data[origin_pos, 3]
+        xneg, yneg, muneg, thetaneg = data[origin_neg, 1], data[origin_neg, 2], data[origin_neg, 5], data[origin_neg, 3]
+
+        #Find characteristic lines
+        mpos = np.tan(thetapos + mupos)
+        mneg = np.tan(thetaneg - muneg)
+
+        eqn = np.array([[mpos, -1],[mneg, -1]])
+        sol = np.array([[mpos*xpos - ypos],[mneg*xneg - yneg]])
+
+        xy = np.linalg.solve(eqn, sol)
+        x, y = xy[0], xy[1]
+
+        return x, y
+
+
+    def updateData(self, node, x, y, theta, nu, mu, K_pos, K_neg, data):
+        data[node,1] = np.float64(x)
+        data[node,2] = np.float64(y)
+        data[node,3] = np.float64(theta)
+        data[node,4] = np.float64(nu)
+        data[node,5] = np.float64(mu)
+        data[node,6] = np.float64(K_pos)
+        data[node,7] = np.float64(K_neg)
+
+        return data
+
+#Optimization Loops
+    def OptimizeMdot(self, steps = 1000, eps = 1.0, v_e = 0.0, mdot_max = 2, mdot_min = 1, p_e = 1e6, Debug = False):
         #CEA Initialization-----------------------------------------------------------
         #Create new fuel IPA70 at room temp
         card = """
@@ -126,7 +167,7 @@ class CEA_MOC_Optimization:
                     specific_heat_units='J/kg-K'
                     )
 
-        MW, gamma_throat = C.get_Throat_MolWt_gamma(Pc = self.p_c, MR = self.r_of, eps = eps, frozen = 0)
+        MW, gamma_throat = C.get_Throat_MolWt_gamma(Pc = self.p_c, MR = self.r_of, eps = eps, frozen = 1)
         R = 8314.46/MW
         T_c = C.get_Temperatures(Pc = self.p_c, MR = self.r_of, eps = eps)[0] + 273.15
         #----------------------------------------------------------------------------
@@ -135,6 +176,7 @@ class CEA_MOC_Optimization:
         err = 100
         converged = False
         optimized_Thrust_log = []
+        radius = (mdot_max - mdot_min)/2
 
         #print("Initialized!")
 
@@ -257,18 +299,18 @@ class CEA_MOC_Optimization:
                 currentEps = C.get_eps_at_PcOvPe(Pc = self.p_c, 
                                                  MR = self.r_of, 
                                                  PcOvPe = p_ratio, 
-                                                 frozen = 0, 
-                                                 frozenAtThroat = 0)
+                                                 frozen = 1, 
+                                                 frozenAtThroat = 1)
                 currentSonic = C.get_SonicVelocities(Pc = self.p_c, 
                                                      MR = self.r_of, 
                                                      eps = currentEps, 
-                                                     frozen = 0, 
-                                                     frozenAtThroat = 0)[2]
+                                                     frozen = 1, 
+                                                     frozenAtThroat = 1)[2]
                 currentMach = C.get_MachNumber(Pc = self.p_c, 
                                                MR = self.r_of, 
                                                eps = currentEps, 
-                                               frozen = 0, 
-                                               frozenAtThroat = 0)
+                                               frozen = 1, 
+                                               frozenAtThroat = 1)
                 currentVe = currentSonic * currentMach
                 currentMdot, currentAstar, currentAe, T_c = self.OptimizeMdot(eps = currentEps,     
                                                                               v_e = currentVe, 
@@ -334,7 +376,7 @@ class CEA_MOC_Optimization:
         print("------------------------")
 
         return max_M_e, max_Eps, max_Rstar, max_Re, max_Astar
-    
+
     def MOCplot(self, M_e = 1.0, eps = 1.0, rstar = 0.0, re = 0.0):
         #Error Card------------------------------------------------------------------
         if self.ISP_Error == True:
@@ -417,3 +459,189 @@ class CEA_MOC_Optimization:
         print(f'gamma at exit = {gamma_exit}')#Debug
         print(mu_log[0])#Debug
         print(points)#Debug
+
+    def MOCplotNew(self, M_e = 1.0, eps = 1.0, rstar = 0.0, re = 0.0):
+        #Error Card------------------------------------------------------------------
+        if self.ISP_Error == True:
+            print("MOC Skipped due to error in previous step")
+            return
+        #----------------------------------------------------------------------------
+        
+        #CEA Initialization----------------------------------------------------------
+        card = """
+        fuel C3H8O-2propanol C 3 H 8 O 1    wt%=70.0
+        h,cal=-65133.     t(k)=298.15   rho=0.786
+        fuel water H 2.0 O 1.0  wt%=30.0
+        h,cal=-68308.  t(k)=298.15 rho,g/cc = 0.9998
+        """
+        add_new_fuel('IPA70', card) 
+        #Define the CEA object
+        C = CEA_Obj(oxName = self.oxidizerName, 
+                    fuelName = 'IPA70', 
+                    cstar_units='m/s', 
+                    pressure_units='Pa', 
+                    temperature_units='K', 
+                    sonic_velocity_units='m/s', 
+                    specific_heat_units='J/kg-K'
+                    )
+        #----------------------------------------------------------------------------
+        gamma = C.get_Throat_MolWt_gamma(Pc = self.p_c, MR = self.r_of, eps = eps, frozen = 1)[1]    #gamma at throat
+        #----------------------------------------------------------------------------
+        
+        #MOC Initialization----------------------------------------------------------
+        w_max = float(0.5*self.getNu(M_e, gamma))                   #Max wall angle
+        alpha_vals = np.linspace(0, w_max, self.N_theta+1)[1:]        #Array of turning vals
+        #K- = alpha at throat
+        #----------------------------------------------------------------------------
+
+        #Initialize Matrices---------------------------------------------------------
+        n = self.N_theta                                                                                    #Number of Rays
+        N = int(n*(n+1)/2) + 1                                                                              #Number of Nodes
+        #Center index matrix
+        index = 1
+        centerindex = [1]
+
+        for i in range(n-1):
+            diff = n-i
+            index = index + diff
+            centerindex.append(index)
+
+        #Top Edge index matrix
+        topedge = []
+
+        for c in centerindex:
+            if c == 0:
+                continue
+            
+            topedge.append(c-1)
+        topedge.append(centerindex[-1])
+        topedge = np.array(topedge)
+
+        #Data matrix
+        #array([[Node#, x, y, theta, nu, mu, K+, K-, Ray#],...])
+        Data = np.zeros((N,9)).astype(float)
+        ray = n
+        count = 0
+
+        for node in range(N):
+            Data[node, 0] = node
+            if node == 0:
+                continue
+
+            Data[node, -1] = ray
+            #When count is same as ray, decrease ray by one and reset count to get correct ray allocation
+            count += 1
+            if count == ray:
+                ray -= 1
+                count = 0
+        Data[0] = np.array([0,0,rstar,0,0,0,0,0,0])
+
+        #Initialize Adjecent Matrix
+        #1 = positive characteristic from the node
+        #-1 = Negative characteristic from the node
+        #2 = Center, use both characteristic from the node
+        Adj = np.zeros((N,N)).astype(int)
+
+        for node in range(N):
+            ray = Data[node, 8]
+            #Skip first node (Top Corner)
+            if node == 0:
+                continue
+            #Make adjecent node = 2 for center node
+            if node in centerindex:
+                if node - ray < 0:
+                    Adj[node,0] = 2
+                    continue
+                Adj[node,node - int(ray)] = 2
+                continue
+            #Positive Characteristic originates from node index - 1
+            Adj[node,node - 1] = 1
+            Adj[node, -1] = 0
+            #Negative Characteristic originates from node - ray
+            if node - ray < 0:
+                Adj[node,0] = -1
+                continue
+            Adj[node,node - int(ray)] = -1
+        #----------------------------------------------------------------------------
+
+        #Main Loop-------------------------------------------------------------------
+        for node in range(N):
+            print(node)
+            print(Data)
+            #Edge Case: Node 0
+            if node == 0:
+                continue    #Skip node 0 (Throat)
+            
+            #Edge Case: Row n
+            elif Data[node, 8] == n:
+                #Edge Case: Node 1
+                if node == 1:
+                    alpha = alpha_vals[0]
+                    theta_new, nu_new = 0, 2*alpha                                              #theta, nu
+                    mu_origin, mu_new = self.getMu(alpha, gamma), self.getMu(nu_new, gamma)     #mu
+                    K_neg_new, K_pos_new = self.getnewK(nu_new, theta_new)                      #K-, K-
+                    
+                    m_neg = np.tan(alpha - mu_origin)
+                    x_new, y_new = -(rstar/m_neg), 0
+                    print(x_new, y_new)
+                    Data = self.updateData(node, x_new, y_new, theta_new, nu_new, mu_new, K_pos_new, K_neg_new, Data)
+                    continue
+                
+                alpha = alpha_vals[node - 1]
+                origin_pos = np.where(Adj[node] == 1)
+
+                K_pos, K_neg = Data[origin_pos, 6], alpha
+
+                theta_new, nu_new = self.getNewThetaNu(K_pos, K_neg)        #theta, nu
+                mu_new = self.getMu(nu_new, gamma)
+                K_neg_new, K_pos_new = self.getnewK(nu_new, theta_new)      #K-, K+
+
+                theta_pos, mu_pos = Data[origin_pos, 3].item(), Data[origin_pos, 5].item()
+                x_pos, y_pos = Data[origin_pos, 1].item(), Data[origin_pos, 2].item()
+                mu_neg = self.getMu(alpha, gamma)
+                m_pos, m_neg = np.tan(mu_pos + theta_pos).item(), np.tan(mu_neg - alpha).item()
+                print(m_pos, m_neg, x_pos, y_pos)                           #Debug
+                eqn = np.array([[-m_pos, 1],[-m_neg, 1]])
+                sol = np.array([y_pos - m_pos*x_pos, rstar])
+                xy = np.linalg.solve(eqn, sol)
+                x_new, y_new = xy[0], xy[1]                                 #x, y
+                print(x_new, y_new)
+                self.updateData(node, x_new, y_new, theta_new, nu_new, mu_new, K_pos_new, K_neg_new, Data)
+                continue
+            
+            #Edge Case: center nodes
+            elif node in centerindex:
+                #Find node where characteristic line originates
+                origin = np.where(Adj[node] == 2)[0][0]
+                theta_origin, nu_origin = Data[origin, 6], Data[origin, 7]
+                mu_origin = self.getMu(nu_origin, gamma)
+                #Find theta, nu, mu, K+, K-
+                theta_new, nu_new = 0, nu_origin - theta_origin             #theta, nu
+                mu_new = self.getMu(nu_new, gamma)                          #mu
+                K_neg_new, K_pos_new = self.getnewK(theta_new, mu_new)      #K-, K+
+
+                x_origin, y_origin = Data[origin, 1], Data[origin, 2]
+                m_neg = np.tan(theta_origin - mu_origin)
+                x_new, y_new = x_origin - (y_origin/m_neg), 0               #x,y
+                print(x_new, y_new)
+                self.updateData(node, x_new, y_new, theta_new, nu_new, mu_new, K_pos_new, K_neg_new, Data)
+                continue
+            
+            origin_pos = np.where(Adj[node] == 1)[0][0]
+            origin_neg = np.where(Adj[node] == -1)[0][0]
+            
+            x_new, y_new = self.getxy(Data, origin_pos, origin_neg)     #x,y
+
+            K_pos, K_neg = Data[origin_pos, 6], Data[origin_pos, 7]
+
+            theta_new, nu_new = self.getNewThetaNu(K_pos, K_neg)        #theta, nu
+            mu_new = self.getMu(nu_new, gamma)                          #mu
+            K_neg_new, K_pos_new = self.getnewK(nu_new, theta_new)      #K-, K+
+            print(x_new, y_new)
+            self.updateData(node, x_new.item(), y_new.item(), theta_new, nu_new, mu_new, K_pos_new, K_neg_new, Data)
+
+        x_plot = Data[:,1]
+        y_plot = Data[:,2]
+
+        plt.scatter(x_plot, y_plot)
+        plt.show()
