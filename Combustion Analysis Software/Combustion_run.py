@@ -10,6 +10,9 @@ from pathlib import Path
 import cantera as ct
 
 
+base_path = Path(__file__).parent
+yaml_file = base_path / "PROCI_alcohols.yaml"
+
 # ------- Input constants, these will not be iterated over  -------------
 
 p_e = 14.7     # Exit Pressure, psi
@@ -17,7 +20,7 @@ contraction_angle = 45 #Set the contraction angle of the chamber to the throat (
 NumElementsStraight = 10  #Number of elements in the straight section of the chamber, decrease to improve run time
 NumElementsConv = 15 #Number of elements in the converging section of the chamber
 L_star = 1     # L Star, m. This and initial value/guess, 1 m typ
-OF_ratio = 1.216   #mass of oxidizer/mass of fuel
+OF_ratio = 1.216   #mass of oxidizer/mass of fuel  *future improvement, add cantara solver for this. Adiabatic flame temp
 p_c = 250     # Chamber Pressure psi
 
 # ------- Input values to test over -------------
@@ -34,11 +37,7 @@ def ablative_equilibrium(of_ratio, p_chamber_psi):
     t_LOX = 90.18               # Storage temp of LOX (K)
     t_fuel = 298.15             # Storage temp of IPA/Water (K)
 
-    # File setup
-    base_path = Path(__file__).parent
-    yaml_file = base_path / "PROCI_alcohols.yaml"
-
-
+  
     # --- 2. LIQUID PROPERTIES (For Enthalpy Balance) ---
     # Specific Heat Capacities (J/kg-K)
     cp_l_o2 = 1700
@@ -121,6 +120,8 @@ def initialize(ChamberDiaMeters, mdot, NumSpecies, Espace, OF_ratio, p_c_psi, Nu
     """
     contraction_angle = np.deg2rad(contraction_angle_deg)
 
+    p_c = p_c_psi*6894.76  #psi to Pa
+
     T0,R,cp,cv,gamma,MW =  ablative_equilibrium(OF_ratio,p_c_psi)
 
     # --- Compute throat diameter ---
@@ -148,6 +149,9 @@ def initialize(ChamberDiaMeters, mdot, NumSpecies, Espace, OF_ratio, p_c_psi, Nu
         A = np.pi * (ChamberDiaMeters/2)**2
         StraightSect[i,0] = x
         StraightSect[i,1] = A
+        if i == NumElementsStraight - 1:  #initalize injector face
+             StraightSect[i,2] = p_c
+             StraightSect[i,3] = p_c
 
     # --- Combine sections ---
     StateVecs = np.flipud(np.vstack((ConvSect, StraightSect)))
@@ -221,4 +225,5 @@ def drhodx(N, area, heat, gamma, fric, mass, rho):
     )
 
 
-print(initialize(ChamberDiaMeters=.2, mdot=1, NumSpecies=3, Espace=0.01, OF_ratio=1.22, p_c_psi=250, NumElementsConv=10, NumElementsStraight=10))
+print(ablative_equilibrium(1.2,250))
+

@@ -1,5 +1,6 @@
 from pathlib import Path
 import cantera as ct
+import numpy as np
 
 # --- 1. INPUT PARAMETERS ---
 of_ratio = 1.216            # Oxidizer-to-Fuel mass ratio
@@ -88,7 +89,7 @@ def throat_diameter(mdot, p_c, T0, gamma, R):
 
     # Throat area and diameter
     A_throat = mdot / (rho_star * c_star)
-    D_throat = 2 * (A_throat / 3.141592)**.5
+    D_throat = 2 * (A_throat / np.pi)**.5
     return D_throat
 
 print(throat_diameter(1,p_chamber,t0,gamma,r_spec))
