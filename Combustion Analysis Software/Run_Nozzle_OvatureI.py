@@ -2,7 +2,7 @@ from rocketcea.cea_obj import CEA_Obj, add_new_fuel
 import numpy as np
 
 # --- 1. Engine Geometry & Ambient Pressure ---
-Dt, De = 1.5362, 2.39  #keep same units, otherwise dosen't matter
+Dt, De = 4, 6  #keep same units, otherwise dosen't matter
 At = np.pi * (Dt/2)**2
 Ae = np.pi * (De/2)**2
 eps = Ae / At
@@ -20,7 +20,7 @@ add_new_fuel('IPA70', card)
 cea = CEA_Obj(oxName=ox, fuelName='IPA70')
 
 # --- 3. Run Analysis ---
-test_pressures = np.arange(200,302,step=1)
+test_pressures = np.arange(200,750,step=50)
 of_ratios = np.arange(0.8,2,step=0.1)
 
 print(f"{'Pc(psi)':<7} | {'O/F':<4} | {'Tc(K)':<6} | {'Mode':<14} | {'m_dot(kg/s)':<11} | {'Thrust(lbf)':<11} | {'Thrust(kN)'}")
