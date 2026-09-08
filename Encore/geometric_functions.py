@@ -26,13 +26,23 @@ n_channels remains constant over x
 Bottom wall thickness remains constant over x
 """
 
-def calculate_geometry(A, x, n_channels, wall_th, h_c, min_fin_width):
+def calculate_geometry(A, x, n_channels, wall_th, min_fin_width):
     dx = x[1] - x[0]
-    A_star = min(A)
+    A_star_index = np.argmin(A)
+    r = np.sqrt(A/np.pi)
+    outer_circumference = 2*np.pi*(r + wall_th)
 
+    fin_pct_of_circumference = (n_channels * min_fin_width)/outer_circumference[A_star_index] 
+    """
+    Essentially, we have the "outer circumference" which is just the contour plus the wall thickness, and that length is split between channels and fins. The line above takes the minimum wall thickness and uses the circumference at the throat to find what percentage of that real estate is taken up by fins. The line below gives the thickness of a singular fin as a function of x.
+    """
+    w_fin = outer_circumference * fin_pct_of_circumference / n_channels
+    w_c = outer_circumference * (1-fin_pct_of_circumference) / n_channels
 
+    P_fin = 2*dx + 2*w_fin
+    Ac_fin = dx*w_fin
     
-    return w_c, P_fin, L_fin, Ac_fin
+    return w_c, P_fin, Ac_fin
 
 if __name__ == "__main__":
     # example: 5:1 contraction to a 4:1 expansion, hot gas
@@ -41,7 +51,6 @@ if __name__ == "__main__":
  
     n_channels = 20
     wall_th = 0.0025        # m
-    h_c = 0.002             # m
     min_fin_width = 0.0002  # m
  
-    w_c, P_fin, L_fin, Ac_fin = calculate_geometry(A, x, n_channels, wall_th, h_c, min_fin_width)
+    w_c, P_fin, Ac_fin = calculate_geometry(A, x, n_channels, wall_th, min_fin_width)

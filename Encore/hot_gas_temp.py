@@ -15,10 +15,11 @@ M, T, p, mdot
 
 ASSUMPTIONS
 -----------
-
+Isentropic flow
+Constant gamma
+Axisymmetric flow & heat transfer
+Steady state
 """
-
-
 
 def area_ratio(M, g):
     """A/A* for isentropic flow."""
