@@ -36,15 +36,10 @@ percent_bell                                : L_diverging against a 15 deg cone 
 
 ASSUMPTIONS
 -----------
-Axisymmetric: the contour is a body of revolution about y = 0, so A = pi*r^2 everywhere.
-The contour is a polyline, so volumes and surface areas are summed as exact conical frustums
-rather than integrated numerically - between two vertices the wall really is a straight line.
-The barrel is the longest run of near-constant r upstream of the throat; if the chamber is
-conical instead there is no barrel and the chamber values fall back to the first station.
+Axisymmetric contour
 The throat is the single minimum-radius vertex. A contour with a flat throat section reports
 the first vertex of it.
-Units are whatever the CSV is in, which for engine_contour.csv is meters (see dxf_reader.py -
-the header tag in the DXF claims mm and is wrong).
+Units are whatever the CSV is in
 """
 
 FLAT_SLOPE_TOL = 1e-3  # |dr/dx| under this counts as a cylindrical wall (0.06 deg)

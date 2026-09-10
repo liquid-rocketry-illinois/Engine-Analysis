@@ -19,7 +19,7 @@ OUTPUTS
 -------
 contour : DataFrame with columns x [axial station] and r [radius], sorted by x
 Printed : per-entity summary and the axial/radial extents
-Written : <stem>_contour.csv next to the DXF - two columns, x and r
+Written : <stem>.csv next to the DXF - two columns, x and r
 Shown   : plot of the contour, colored by layer, equal aspect
 
 ASSUMPTIONS
