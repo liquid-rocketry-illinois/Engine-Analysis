@@ -1,9 +1,15 @@
+import os
+import sys
+
 import numpy as np
+
+from contour_parser import parse_contour
 
 """
 INPUTS
 ----------
-A, x   : equal-length sequences - area [m^2] at each axial station [m]
+A, x   : equal-length sequences - area [m^2] at each axial station [m], taken from
+         contour_parser.parse_contour() so the stations are the drawn contour's own
 p0, T0 : stagnation pressure [Pa] and temperature [K]
 gamma  : ratio of specific heats
 R      : specific gas constant [J/kg-K]
@@ -85,19 +91,17 @@ def calculate_parameters(A, x, p0, T0, gamma, R):
     return M, A_star, mdot, results
 
 if __name__ == "__main__":
-    # example: 5:1 contraction to a 4:1 expansion, hot gas
-    x = [00, 0.05, 0.10, 0.15, 0.20, 0.25, 0.30, 0.35, 0.40]
-    A = [50e-4, 30e-4, 15e-4, 11e-4, 10e-4, 12e-4, 18e-4, 28e-4, 40e-4]
- 
+    # geometry comes from the drawn contour, not a hand-typed table
+    here = os.path.dirname(os.path.abspath(__file__))
+    path = sys.argv[1] if len(sys.argv) > 1 else os.path.join(here, "engine_contour.csv")
+    geo = parse_contour(path)
+    x, A = geo["x"], geo["A"]
+
     p0, T0 = 3.0e6, 3200      # Pa, K
     gamma, R = 1.22, 320      # -, J/kg-K
-    mdot = (
-        p0 * 10e-4 / np.sqrt(T0) * np.sqrt(gamma / R)
-        * (2 / (gamma + 1)) ** ((gamma + 1) / (2 * (gamma - 1)))
-    )   # choked at the 10 cm^2 throat
- 
+
     Ms, A_star, mdot, res = calculate_parameters(A, x, p0, T0, gamma, R)
- 
+
     print(f"mdot = {mdot:.4f} kg/s     A* = {A_star*1e4:.4f} cm^2\n")
     print(f"{'x [m]':>8}{'A [cm^2]':>11}{'A/A*':>9}{'M':>9}{'p [kPa]':>11}{'T [K]':>9}")
     for xi, Ai, ar, Mi, pi, Ti in res:
