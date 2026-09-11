@@ -45,9 +45,9 @@ def RthFin(h,kf,L,finw,dx):
     m = (h*P/(kf*A))**0.5
     return( 1/(np.tanh(m*L) * (h*P*kf*A)**0.5) )
 
-def RthBW(kc,d,tBW,dx):
+def RthBW(kc,d,tBW,dx): # FIX ME 
 
-    #Thermal resistance of a cylinder
+    #Thermal resistance of a cylinder - cond 
 
     #kc = thermal conductivity of chamber
     #d = chamber diameter
@@ -69,6 +69,8 @@ def RthConv(h,wc,dx):
 
     A = wc*dx
     return(1/(h*A))
+
+
 def pran(cp, mu, k): 
     """
     cp = specific heat 
@@ -119,6 +121,42 @@ def h_bartz(T_hw, T_s, gamma, M, D_star, mu, cp, Pr, P_c, c_star, rad, A_star, A
     h_bartz = ((0.026 / D_star**0.2) * ((mu**0.2 * cp)/ Pr**0.6) * (P_c / c_star)**0.8 * (D_star / rad)**0.1) * (A_star / A)**0.9 * sigma
 
     return h_bartz
+
+def update_temp(T_i, q, mdot, cp):
+    """
+    Uses q = mcdT to get the next fluid temp T_inf(i+1)
+    
+    P_i = temp of current cell 
+    q = heat transfer rate 
+    mdot = mass flow rate in chan 
+    cp = specific heat (isobaric)
+
+    returns T_o -> outlet temp that sets the fluid temp of the next cell 
+    """
+    
+    T_o = T_i + (q / (mdot * cp))
+    
+    return T_o
+
+def update_press(P_i, f, rho, v, L, Dh):
+    """
+    NOTE: Only calcs major losses from Darcy - Wbach
+
+    P_i = pressure in curr cell 
+    f  = friction factor
+    rho = density 
+    v = velocity
+    L = lenght of cell in axial dir
+    Dh = hydraulic diameter 
+
+    returns P_0 Pressure out and into next cell 
+    """
+
+    dp1 = (f * rho * v**2 * L)/(2*Dh)
+
+    P_o = P_i - dp1
+
+    return P_o
 
 
 
