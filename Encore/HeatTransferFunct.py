@@ -1,6 +1,6 @@
 import numpy as np
 
-def hCoolantDB(mu,k,cp,rho,v,a,b):
+def hCoolantDB(mu,kf,cp,rho,v,a,b):
 
     #Assuming 0.6 < Pr < 160   ()
     #Re Dh > 10000  (Turbulent)
@@ -36,7 +36,7 @@ def RthFin(h,kf,L,finw,dx):
 
     #h = heat transfer coeff from DB
     #kf = thermal conductivity of fluid
-    #L = height of channel
+    #L = height of fin
     #finw = width of fin
     #dx = depth of channel into page
 
@@ -53,7 +53,6 @@ def RthBW(kc,d,tBW,dx):
     #d = chamber diameter
     #tBW = thickness of boundary wall
 
-    
     r1 = d/2
     r2 = r1+tBW
     num = np.abs(np.log(r2/r1))
@@ -63,12 +62,13 @@ def RthBW(kc,d,tBW,dx):
 
 def RthConv(h,wc,dx):
 
-    #h = heat transfer coeff from DB
+    #h = heat transfer coeff
     #wc = width of channel
     #dx = depth of channel into page
 
     A = wc*dx
     return(1/(h*A))
+
 def pran(cp, mu, k): 
     """
     cp = specific heat 
