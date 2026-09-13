@@ -1,4 +1,4 @@
-`import numpy as np
+import numpy as np
 
 def hCoolantDB(mu,kf,cp,rho,v,a,b):
 
@@ -69,7 +69,23 @@ def RthConv(h,wc,dx):
     A = wc*dx
     return(1/(h*A))
 
+def calculate_k_gas(M, T):
+    #write a function here to calculate thermal conductivity of our gas with mass fractions given by M and temperature T
 
+    k = 0.3
+    return k
+
+def calculate_mu_gas(M, T):
+    #write a function here to calculate dynamic viscosity of our gas with mass fractions given by M and temperature T
+
+    mu = 0.3
+    return mu
+
+def calculate_kc(T2, T3):
+    #write a function to calculate thermal conductivity of inconel 718 at avg of T2, T3
+    T = (T2+T3)/2
+    k=0.2
+    return k
 
 def pran(cp, mu, k): 
     """
@@ -121,6 +137,21 @@ def h_bartz(T_hw, T_s, gamma, M, D_star, mu, cp, Pr, P_c, c_star, rad, A_star, A
     h_bartz = ((0.026 / D_star**0.2) * ((mu**0.2 * cp)/ Pr**0.6) * (P_c / c_star)**0.8 * (D_star / rad)**0.1) * (A_star / A)**0.9 * sigma
 
     return h_bartz
+
+def calc_velocity(mdot, rho, a, b):
+    """
+    mdot = mass flow rate 
+    a = width of channel 
+    b = height of channel 
+
+    returns velocity of fluid in channel
+    """
+
+    A = a*b
+
+    v = mdot/(rho*A)
+
+    return v
 
 def update_temp(T_i, q, mdot, cp):
     """

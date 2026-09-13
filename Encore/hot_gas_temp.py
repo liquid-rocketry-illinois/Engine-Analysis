@@ -106,3 +106,7 @@ if __name__ == "__main__":
     print(f"{'x [m]':>8}{'A [cm^2]':>11}{'A/A*':>9}{'M':>9}{'p [kPa]':>11}{'T [K]':>9}")
     for xi, Ai, ar, Mi, pi, Ti in res:
         print(f"{xi:8.3f}{Ai*1e4:11.3f}{ar:9.4f}{Mi:9.4f}{pi/1e3:11.1f}{Ti:9.1f}")
+
+
+    print("OOGABOOGA")
+    print([r[5] for r in res])

@@ -42,7 +42,7 @@ def calculate_geometry(A, x, n_channels, wall_th, min_fin_width):
     P_fin = 2*dx + 2*w_fin
     Ac_fin = dx*w_fin
     
-    return w_c, P_fin, Ac_fin
+    return w_c, w_fin, P_fin, Ac_fin
 
 if __name__ == "__main__":
     # example: 5:1 contraction to a 4:1 expansion, hot gas
@@ -53,4 +53,4 @@ if __name__ == "__main__":
     wall_th = 0.0025        # m
     min_fin_width = 0.0002  # m
  
-    w_c, P_fin, Ac_fin = calculate_geometry(A, x, n_channels, wall_th, min_fin_width)
+    w_c, w_fin, P_fin, Ac_fin = calculate_geometry(A, x, n_channels, wall_th, min_fin_width)
