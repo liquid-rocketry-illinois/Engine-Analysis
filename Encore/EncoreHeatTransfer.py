@@ -35,11 +35,11 @@ ASSUMPTIONS
 The csv file is a CONSTANT DX file showing radius vs x as defined by the contour_parser file
 
 """
-#Global constants that we do not control
-cp_fluid = 0
-k_f = 0
-viscosity_fluid = 0
-rho_fluid = 0
+#Global constants that we do not control (Checking if we can assume these as constant - Alec)
+cp_fluid = 2.68e3 # J / kg-K
+k_f = 0.13 # W / m K
+viscosity_fluid = 2.4e-3 # Pa s
+rho_fluid = 785 # kg / m3 (const.)
 
 class Engine:
     def __init__(self, n_channels, c_star, t_BW, P0, T0, contour_file_name,
@@ -169,7 +169,7 @@ def run_engine(engine):
     T_inf = np.ones(len(x)) * engine.T_inf_0
     #We now have all required inputs to run through our stations. We will start at the back end and go towards the injector. They will be zero-indexed.
     for i in range(len(x)):
-        T2[-1-i], T3[-1-i], Tinf_next = run_section(A[-1 - i], chamber_geo["D_t"], chamber_geo["Rc_throat_up"], a[-1-i], engine.hc, Ac_fin[-1-i], engine.t_BW, engine.R, engine.gamma, cp_gas, engine.P0, engine.T0, T1[-1-i], T_inf[-1-i],M[-1-i], mdot, engine.c_star, dx)
+        T2[-1-i], T3[-1-i], Tinf_next = run_section(A[-1 - i], chamber_geo["D_t"], chamber_geo["Rc_throat_up"], a[-1-i], engine.h_c, Ac_fin[-1-i], engine.t_BW, engine.R, engine.gamma, cp_gas, engine.P0, engine.T0, T1[-1-i], T_inf[-1-i],M[-1-i], mdot, engine.c_star, dx)
         if i < len(x)-1:
             T_inf[-2-i] = Tinf_next
 
