@@ -17,7 +17,7 @@ def hCoolantDB(mu,kf,cp,rho,v,a,b):
     A = a*b  #cross sectional area
     P = 2*(a+b)
     Dh = 4 * A/P
-    Re = rho * v * Dh/mu
+    Re = rho * v * Dh / mu
 
     if 0.6 > Pr > 160:
         raise ValueError("Prandtl number out of range, use different correlation")
@@ -146,6 +146,8 @@ def calc_velocity(mdot, rho, a, b):
 
     returns velocity of fluid in channel
     """
+
+    print(f"mdot: {mdot}")
 
     A = a*b
 

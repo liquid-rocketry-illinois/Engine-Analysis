@@ -28,7 +28,7 @@ INPUTS
 
 OUTPUTS
 -------
-
+    T2, T3, T_inf
 
 ASSUMPTIONS
 -----------
@@ -83,13 +83,13 @@ def run_graphs(T1, T2, T3, T_inf, x):
 
 def run_section(A, Dt, Rc_throat, a, b, fin_width, t_BW, R, gamma, cp_gas, P0, T0, T1, T_inf, M, mdot, c_star, dx):
     #Redefining all our inputs to standard metric units
-    A = A*1000000               #mm2 to m2
-    Dt = Dt*1000                #mm to m
-    Rc_throat = Rc_throat*1000  #mm to m
-    a = a*1000                  #mm to m
-    b = b*1000                  #mm to m
-    fin_width = fin_width*1000  #mm to m
-    t_BW = t_BW*1000            #mm to m
+    A = A/1000000               #mm2 to m2 ----------------- Is this right ?????????
+    Dt = Dt/1000                #mm to m
+    Rc_throat = Rc_throat/1000  #mm to m
+    a = a/1000                  #mm to m
+    b = b/1000                  #mm to m
+    fin_width = fin_width/1000  #mm to m
+    t_BW = t_BW/1000            #mm to m
     P0 = P0*6894.76             #psia to Pa 
 
     #Define residual tolerance for T2 for iteration
@@ -102,6 +102,7 @@ def run_section(A, Dt, Rc_throat, a, b, fin_width, t_BW, R, gamma, cp_gas, P0, T
     At = np.pi*rt**2
 
     u_fluid = calc_velocity(mdot, rho_fluid, a, b) #Fluid velocity in the channel
+    print(f"a is : {a} and b is : {b}")
 
     mu_gas = calculate_mu_gas(M, T1) #Gas dynamic viscosity
     k_gas = calculate_k_gas(M, T1) #Gas thermal conductivity
@@ -133,17 +134,19 @@ def run_section(A, Dt, Rc_throat, a, b, fin_width, t_BW, R, gamma, cp_gas, P0, T
         Rconv_2 = RthConv(h2, a, dx)
         R_tot = Rconv_1 + R_bw + 1/((1/R_fin)+(1/Rconv_2))
 
-        Q = (T_inf - T1)/R_tot #This is the heat rate not the heat flux. Area has already been taken into account for all of the thermal resistances
-        T2_guess = Q*Rconv_1* + T1
+        Q = (T_inf - T1)/R_tot #This is the heat flux
+        T2_guess = Q*Rconv_1 + T1
+        T3_guess = Q*R_bw + T2_guess
 
     T2 = T2_guess
-    T3 = T2 + Q*R_bw
+    T3 = T3_guess
 
+    m = rho_fluid * a * b * dx #DEFINE THIS SHIT LATER THIS SHOULD BE MASS PER UNIT SECTION
     t = dx/u_fluid #Time it takes for fluid to travel through the section
     R_fluid = 1/((1/R_fin)+(1/Rconv_2)) #Total thermal resistance from base and fin to fluid
     Q_fluid = (T3 - T_inf)/R_fluid #Heat rate into the fluid
     A_fluid = dx*(a+2*b)
-    T_inf_next = T_inf + (Q_fluid*A_fluid) #The next section's T_inf is the current section's T_inf plus the heat added to the fluid over the time it takes to travel through the section
+    T_inf_next = T_inf + (Q_fluid*A_fluid*t)/(m*cp_fluid) #The next section's T_inf is the current section's T_inf plus the heat added to the fluid over the time it takes to travel through the section
 
     return T2, T3, T_inf_next
 
@@ -161,7 +164,7 @@ def run_engine(engine):
     #Running the geometry functions on our contour based on our defined channel parameters to get the channel dimensions at every station
     a, w_fin, P_fin, Ac_fin = calculate_geometry(A, x, engine.n_channels, engine.t_BW, engine.min_fin_width)
 
-    cp_gas = 0.2 #Gas specific heat !!!FIX THIS!!! GET THIS VALUE FROM CEA
+    cp_gas = 0.2 #Gas specific heat !!!FIX THIS!!! GET THIS VALUE FROM A CALCULATE_CP FUNCTION
 
     T1 = [r[5] for r in res]
     T2 = np.ones(len(x)) * engine.T0
@@ -178,14 +181,14 @@ def run_engine(engine):
 if __name__ == "__main__":
     # All of our input parameters are defined here
     Encore = Engine(
-        n_channels=12,
+        n_channels=9,
         c_star=1900, #"idk bruh change this",
         t_BW=2,
         P0=450,
         T0=3200,
         contour_file_name="engine_contour.csv",
         min_fin_width=1,
-        h_c=5,
+        h_c = 6.35, # this is in mm we should also make this an input someday 
         gamma=1.22,
         R=320,
         M=[0.05, 0.36, 0.29, 0.01, 0.05, 0.24],
