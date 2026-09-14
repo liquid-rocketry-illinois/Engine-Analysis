@@ -56,11 +56,73 @@ def chamber_geometry(Rt, contraction_ratio, L_star, Tx, Ty, conv_half_angle_deg,
     Ac = np.pi *Rc**2
     L_c = (V_total - Vol_chamber)/Ac #length of chamber including conv arc
 
-    ##
+    ##Errors
     if L_c <= 0:
         raise ValueError("L_star is too small for the given geometry. Increase L_star or adjust other parameters.")
 
     return dict(Rc = Rc, L_c = L_c, x_arx = x_arx, y_arc = y_arc, x1 = x1, R_conv = arc_info['R'], Vol_chamber = Vol_chamber, V_total = V_total)
 
 # ##Bell
-# def rao_bell():
+def rao_bell(Rt, eps, theta_n_deg, theta_e_deg, length_pct, Ru_over_Rt, Rd_over_Rt, conv_half_angle_deg, cone_half_angle_deg, station_throat_up, stations_throat_down, stations_bell):
+
+    #conver shit to radians
+    theta_n = np.radians(theta_n_deg)
+    theta_e = np.radians(theta_e_deg)
+    alpha = np.radians(conv_half_angle_deg)
+    conv_angle = np.radians(cone_half_angle_deg)
+
+    #Exit Radius
+    Re = Rt * np.sqrt(eps)
+    Ru = Ru_over_Rt * Rt
+    Rd = Rd_over_Rt * Rt
+
+    ##Upstream Throat
+    ang_up_start = -(np.pi / 2 + conv_angle) #Start angle
+    ang_up_end = -np.pi / 2 #End angle
+    ang_up = np.linspace(ang_up_start, ang_up_end, station_throat_up) # array of angles
+    x_up = Ru * np.cos(ang_up) #x array
+    y_up = Ru * np.sin(ang_up) +Ru +Rt #y array
+
+    Tx, Ty = x_up[0], y_up[0] #Point where arc is handed off to the cone
+
+    ##Bell
+    ang_down_start = -np.pi/2 #Start angle
+    ang_down_end = theta_n - np.pi/2 #End angle
+    ang_down = np.linspace(ang_down_start, ang_down_end, stations_throat_down) # array of angles
+    x_down = Rd * np.cos(ang_down) #x array
+    y_down = Rd * np.sin(ang_down) +Rd +Rt #y array
+
+    Nx, Ny = x_down[-1], y_down[-1] #start of the BELLLLL
+
+    x_throat = np.concatenate([x_up, x_down[1:]]) #get rid of duplicate point
+    y_throat = np.concatenate([y_up, y_down[1:]]) #get rid of duplicate point
+
+    #Quadratic Bezier Cruve
+    L = length_pct * (Rt * (np.sqrt(eps) -1))/np.tan(alpha) #length of bell
+    Ex, Ey = L, Re #end of bell
+
+    #Control Point
+    m1, m2 = np.tan(theta_n), np.tan(theta_e) #slopes
+    C1 = Ny-m1*Nx
+    C2 = Ey - m2*Ex
+    Qx = (C2 - C1)/(m1 - m2)
+    Qy = m1 * Qx +C1
+
+    #calulating Bezier curve
+    t= np.linspace(0,1, stations_bell)
+    x_bell = (1-t)**2 *Nx+2*t*(1-t) *Qx+t**2*Ex
+    y_bell = (1-t)**2 *Ny+2*t*(1-t) *Qy+t**2*Ey
+
+    #drop duplicate points
+    x = np.concatenate([x_throat, x_bell[1:]]) #get rid of duplicate point
+    y = np.concatenate([y_throat, y_bell[1:]]) #get rid of duplicate point
+
+    info = dict(Ru = Ru, Rd = Rd, Re = Re, Nx = Nx, Ny = Ny, Ex = Ex, Ey = Ey, Qx = Qx, Qy = Qy)  
+    return x, y, info
+
+
+
+
+
+
+    
