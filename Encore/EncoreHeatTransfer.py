@@ -179,7 +179,7 @@ if __name__ == "__main__":
     # All of our input parameters are defined here
     Encore = Engine(
         n_channels=12,
-        c_star="idk bruh change this",
+        c_star=1900, #"idk bruh change this",
         t_BW=2,
         P0=450,
         T0=3200,

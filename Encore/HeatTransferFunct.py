@@ -22,7 +22,7 @@ def hCoolantDB(mu,kf,cp,rho,v,a,b):
     if 0.6 > Pr > 160:
         raise ValueError("Prandtl number out of range, use different correlation")
     if  Re < 10000:
-        raise ValueError("Reynolds number out of range, use different correlation")
+        raise ValueError(f"Reynolds number of {Re} is out of range, use different correlation")
     
     Nu = 0.023* Re**0.8 * Pr**0.4
 
