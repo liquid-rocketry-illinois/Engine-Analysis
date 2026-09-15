@@ -145,6 +145,124 @@ def full_engine_contour(Rt, eps, theta_n_deg,theta_e_deg, contraction_ratio, L_s
 
     return x,y,info
 
+#plot
+def plot_full_contour(x, y, info, savepath="engine_contour.png"):
+    fig, ax = plt.subplots(figsize=(11, 5))
+    ax.plot(x, y, color="tab:blue", lw=2)
+    ax.plot(x, -y, color="tab:blue", lw=2)
+    ax.axhline(0, color="gray", lw=0.8, ls="--")
+
+    ax.plot(0, info["Rt"], "ko", ms=4)
+    ax.plot(*info["E"], "ko", ms=4)
+    ax.plot(info["x_chamber_start"], info["Rc"], "ko", ms=4)
+
+    ax.set_xlabel("Axial distance [in]")
+    ax.set_ylabel("Radius [in]")
+    
+    ax.set_aspect("equal")
+    ax.grid(alpha=0.3)
+    fig.tight_layout()
+    fig.savefig(savepath, dpi=150)
+    print(f"Saved plot to {savepath}")
+    return fig
+
+#DXF
+def export_dxf_analytic(info, x_chamber_start, conv_half_angle_deg, theta_n_deg,
+                         filepath="engine_contour.dxf", mirror=True, units="in"):
+    """
+    Export the wall profile as EXACT analytic DXF entities instead of a
+    densely-sampled polyline:
+      - LINE   for the cylindrical chamber
+      - ARC    for the converging section (perfect circle, no faceting)
+      - ARC    for the upstream throat-entry curve
+      - ARC    for the downstream throat-exit curve
+      - SPLINE for the Rao bell (built directly from its 3 Bezier control
+               points N, Q, E as a clamped degree-2 NURBS -- mathematically
+               identical to the Bezier, not a point-fit approximation)
+
+    This avoids the rippled/banded revolve you get from importing a
+    many-point LWPOLYLINE (each point-to-point segment becomes its own tiny
+    facet). Every entity here is either an exact circle or the exact bell
+    curve, so a CAD revolve will be smooth with zero faceting artifacts
+    (display tessellation aside).
+
+    info : the dict returned by full_engine_contour()
+    x_chamber_start, conv_half_angle_deg, theta_n_deg : same values you
+        passed into / got out of full_engine_contour() for this design
+    units : label only for the DXF $INSUNITS header -- make sure it matches
+        the units your Rt (and everything derived from it) are actually in.
+    """
+    Rc, x1, R_conv = info["Rc"], info["x1"], info["R_conv"]
+    Rt, Ru, Rd = info["Rt"], info["Ru"], info["Rd"]
+    N, Q, E = info["N"], info["Q"], info["E"]
+
+    doc = ezdxf.new("R2010")
+    doc.header["$INSUNITS"] = {"mm": 4, "in": 1, "m": 6}.get(units, 0)
+    msp = doc.modelspace()
+    doc.layers.add(name="WALL_UPPER", color=5)
+    doc.layers.add(name="CENTERLINE", color=1)
+
+    def add_wall_geometry(layer, sign):
+        """sign=+1 for the upper wall, -1 for the mirrored lower wall."""
+        # 1) cylindrical chamber
+        msp.add_line((x_chamber_start, sign * Rc), (x1, sign * Rc),
+                     dxfattribs={"layer": layer})
+
+        # 2) converging arc: center (x1, Rc - R_conv), sweeps 90-conv -> 90 deg
+        ang_lo, ang_hi = 90.0 - conv_half_angle_deg, 90.0
+        if sign > 0:
+            msp.add_arc(center=(x1, Rc - R_conv), radius=R_conv,
+                        start_angle=ang_lo, end_angle=ang_hi,
+                        dxfattribs={"layer": layer})
+        else:
+            msp.add_arc(center=(x1, -(Rc - R_conv)), radius=R_conv,
+                        start_angle=-ang_hi, end_angle=-ang_lo,
+                        dxfattribs={"layer": layer})
+
+        # 3) upstream throat arc: center (0, Ru+Rt), sweeps -(90+conv) -> -90 deg
+        ang_lo, ang_hi = -(90.0 + conv_half_angle_deg), -90.0
+        if sign > 0:
+            msp.add_arc(center=(0, Ru + Rt), radius=Ru,
+                        start_angle=ang_lo, end_angle=ang_hi,
+                        dxfattribs={"layer": layer})
+        else:
+            msp.add_arc(center=(0, -(Ru + Rt)), radius=Ru,
+                        start_angle=-ang_hi, end_angle=-ang_lo,
+                        dxfattribs={"layer": layer})
+
+        # 4) downstream throat arc: center (0, Rd+Rt), sweeps -90 -> theta_n-90 deg
+        ang_lo, ang_hi = -90.0, theta_n_deg - 90.0
+        if sign > 0:
+            msp.add_arc(center=(0, Rd + Rt), radius=Rd,
+                        start_angle=ang_lo, end_angle=ang_hi,
+                        dxfattribs={"layer": layer})
+        else:
+            msp.add_arc(center=(0, -(Rd + Rt)), radius=Rd,
+                        start_angle=-ang_hi, end_angle=-ang_lo,
+                        dxfattribs={"layer": layer})
+
+        # 5) Rao bell: exact quadratic Bezier N->Q->E as a clamped degree-2 spline
+        sp = msp.add_spline(dxfattribs={"layer": layer})
+        sp.control_points = [(N[0], sign * N[1], 0),
+                              (Q[0], sign * Q[1], 0),
+                              (E[0], sign * E[1], 0)]
+        sp.dxf.degree = 2
+        sp.knots = [0, 0, 0, 1, 1, 1]
+
+    add_wall_geometry("WALL_UPPER", +1)
+
+    if mirror:
+        doc.layers.add(name="WALL_LOWER", color=5)
+        add_wall_geometry("WALL_LOWER", -1)
+
+    msp.add_line((x_chamber_start, 0), (E[0], 0), dxfattribs={"layer": "CENTERLINE"})
+
+    doc.saveas(filepath)
+    print(f"Saved DXF to {filepath}  (units label: {units} -- verify on import)")
+    print("Entities: 1 LINE (chamber) + 3 ARC (converging, throat-up, throat-down) "
+          "+ 1 SPLINE (bell) per wall side -- no sampled polyline.")
+
+
 
 
 
