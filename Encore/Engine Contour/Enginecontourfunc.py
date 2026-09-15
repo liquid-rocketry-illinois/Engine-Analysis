@@ -18,8 +18,8 @@ def throat_goat(m_dot, c_star, chamber_pressure):
 
 ##Exit Mach
 def exitqualities(gamma, chamber_pressure, exit_pressure):
-    Me = np.sqrt((2/(gamma-1)) * (chamber_pressure/exit_pressure)**((gamma-1)/gamma -1))
-    eps = (1/Me) * (2/(gamma+1)*(1+((gamma-1)/2)*Me**2))**((gamma+1)/(2(gamma-1)))
+    Me = np.sqrt((2/(gamma-1)) * ((chamber_pressure/exit_pressure)**((gamma-1)/gamma) - 1))
+    eps = (1/Me) * (2/(gamma+1)*(1+((gamma-1)/2)*Me**2))**((gamma+1)/(2*(gamma-1)))
     return Me, eps
 
 ##Converging Section Arc
@@ -77,9 +77,9 @@ def chamber_geometry(Rt, contraction_ratio, L_star, Tx, Ty, conv_half_angle_deg,
     if L_c <= 0:
         raise ValueError("L_star is too small for the given geometry. Increase L_star or adjust other parameters.")
 
-    return dict(Rc = Rc, L_c = L_c, x_arx = x_arc, y_arc = y_arc, x1 = x1, R_conv = arc_info['R'], Vol_chamber = Vol_chamber, V_total = V_total)
+    return dict(Rc = Rc, L_c = L_c, x_arc = x_arx, y_arc = y_arc, x1 = x1, R_conv = arc_info['R'], Vol_chamber = Vol_chamber, V_total = V_total)
 
-# ##Bell
+##Bell
 def rao_bell(Rt, eps, theta_n_deg, theta_e_deg, length_pct, Ru_over_Rt, Rd_over_Rt, conv_half_angle_deg, cone_half_angle_deg, station_throat_up, stations_throat_down, stations_bell):
 
     #conver shit to radians

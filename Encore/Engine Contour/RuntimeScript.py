@@ -1,4 +1,5 @@
 ###Running Script
+import matplotlib as plt
 
 ##Useful english to SI conversions
 psi_to_pa = 6894.76
@@ -14,15 +15,14 @@ L_star = 1.5 #m
 exit_pressure = 14.7 * psi_to_pa #pa
 
 ##Design Inputs
-eps = 6 #expansion ratio
 theta_n_deg = 27 #deg from rao tables
 theta_e_deg = 11 #from Rao tables
 L_star = 1.5 #m
-contraction_ratio = 9 #free design choice, how stubby you want this bitch
+contraction_ratio = 7 #free design choice, how stubby you want this bitch
 conv_half_angle_deg = 30 #deg, wall angle between the start of thraot and entry arc
-length_pct = 0.8 #current agreed upon values
+length_pct = 0.9999999999 #current agreed upon values
 cone_half_angle_deg = 15 #deg
-Ru_over_Rt = 1.5 #how gently the converign section blends to throat
+Ru_over_Rt = 1 #how gently the converign section blends to throat
 Rd_over_Rt = 0.382 #curvature post throat, cant realy change this cause Rao said so
 stations_bell = 200 #fidelty of bell
 station_throat_up = 100 #upward section of throat before proper bell
@@ -43,4 +43,6 @@ x,y,info = full_engine_contour(Rt, eps, theta_n_deg,theta_e_deg, contraction_rat
 
 #Plot
 from Enginecontourfunc import plot_full_contour
-fig = plot_full_contour(x, y, info, savepath="engine_contour.png")
+fig = plot_full_contour(x, y, info, savepath="/Users/jackdean/Desktop/VSFolder/Encore/Repo Balls Bum/Engine-Analysis/Encore/Engine Contour/engine_contour.png")
+fig.show()
+
