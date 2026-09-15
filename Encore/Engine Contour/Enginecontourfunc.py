@@ -5,6 +5,17 @@ import ezdxf
 
 ###Functions
 
+##C_star
+def c_star_func(gamma, R_spec, Temp_chamber):
+    c_star = np.sqrt(gamma*R_spec*Temp_chamber) / (gamma * np.sqrt((2 / (gamma + 1))**((gamma + 1) / (gamma - 1))))
+    return c_star
+
+##Throat Area & Radius
+def throat_goat(m_dot, c_star, chamber_pressure):
+    area_throat = m_dot * c_star / chamber_pressure
+    Rt = np.sqrt(area_throat/np.pi)
+    return area_throat, Rt
+
 ##Converging Section Arc
 def conv_arc(Rc, Tx, Ty, conv_half_angle_deg, stations):
 
