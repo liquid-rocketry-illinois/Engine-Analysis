@@ -11,18 +11,19 @@ gamma = 1.1288
 cp = 8.37*1000 #J/kg K 
 R_spec = (cp*(gamma-1))/gamma #J/kg K
 L_star = 1.5 #m
+exit_pressure = 14.7 * psi_to_pa #pa
 
-##Knowns
-Rt = 0.382 #radius of throat downstream of M=1 part
+##Design Inputs
 eps = 6 #expansion ratio
 theta_n_deg = 27 #deg from rao tables
 theta_e_deg = 11 #from Rao tables
-L_star = 1 #m
+L_star = 1.5 #m
+contraction_ratio = 9 #free design choice, how stubby you want this bitch
 conv_half_angle_deg = 30 #deg, wall angle between the start of thraot and entry arc
-length_pct = 
+length_pct = 0.8 #current agreed upon values
 cone_half_angle_deg = 15 #deg
-Ru_over_Rt = 
-Rd_over_Rt = 
+Ru_over_Rt = 1.5 #how gently the converign section blends to throat
+Rd_over_Rt = 0.382 #curvature post throat, cant realy change this cause Rao said so
 stations_bell = 200 #fidelty of bell
 station_throat_up = 100 #upward section of throat before proper bell
 stations_throat_down = 200 #fidelity downstream of throat
@@ -33,6 +34,9 @@ c_star = c_star_func(gamma, R_spec, chamber_temp)
 
 from Enginecontourfunc import throat_goat
 area_throat, Rt = throat_goat(m_dot, c_star,chamber_pressure)
+
+from Enginecontourfunc import exitqualities
+exit_mach, eps = exitqualities(gamma, chamber_pressure, exit_pressure)
 
 from Enginecontourfunc import full_engine_contour
 x,y,info = full_engine_contour(Rt, eps, theta_n_deg,theta_e_deg, contraction_ratio, L_star, conv_half_angle_deg, length_pct, cone_half_angle_deg, Ru_over_Rt, Rd_over_Rt, stations_bell, station_throat_up, stations_throat_down)
