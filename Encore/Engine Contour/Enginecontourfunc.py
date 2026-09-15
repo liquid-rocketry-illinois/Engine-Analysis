@@ -120,6 +120,31 @@ def rao_bell(Rt, eps, theta_n_deg, theta_e_deg, length_pct, Ru_over_Rt, Rd_over_
     info = dict(Ru = Ru, Rd = Rd, Re = Re, Nx = Nx, Ny = Ny, Ex = Ex, Ey = Ey, Qx = Qx, Qy = Qy)  
     return x, y, info
 
+##Engine Contour
+def full_engine_contour(Rt, eps, theta_n_deg,theta_e_deg, contraction_ratio, L_star, conv_half_angle_deg, length_pct, cone_half_angle_deg, Ru_over_Rt, Rd_over_Rt, stations_bell, station_throat_up, stations_throat_down):
+
+    #draw the bell
+    x_bell_part, y_bell_part, bell_info = rao_bell(Rt, eps, theta_n_deg, theta_e_deg, length_pct, Ru_over_Rt, Rd_over_Rt, conv_half_angle_deg, cone_half_angle_deg, station_throat_up, stations_throat_down, stations_bell)
+
+    Tx, Ty = bell_info["T"]
+
+    #chamber geomtery
+    chamber = chamber_geometry(Rt, contraction_ratio, L_star, Tx, Ty, conv_half_angle_deg, stations_bell)
+    Rc, L_c = chamber["Rc"], chamber["L_c"]
+    x_arc, y_arc, x1 = chamber["x_arc"], chamber["y_arc"], chamber["x1"]
+
+    #Chamber straight
+    x_chamber_start = x1-L_c
+    x_chamber = np.linspace(x_chamber_start, x1, stations_throat_down)
+    y_chamber = np.full_like(x_chamber, Rc)
+
+    x = np.concatenate([x_chamber, x_arc[1:], x_bell_part])
+    y = np.concatenate([y_chamber, y_arc[1:], y_bell_part])
+
+    info = dict(chamber, **bell_info, x_chamber_star=x_chamber_start, total_length= bell_info["E"][0]-x_chamber_start )
+
+    return x,y,info
+
 
 
 
