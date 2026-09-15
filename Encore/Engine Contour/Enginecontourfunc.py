@@ -19,7 +19,7 @@ def conv_arc(Rc, Tx, Ty, conv_half_angle_deg, stations):
     k = Ty - Rc + R #drop distance
 
     ##Arc Center
-    x1 = Tx +m2 + k
+    x1 = Tx +m2 * k
 
     ##Circle Center
     ox, oy = x1, Rc - R
@@ -34,13 +34,13 @@ def conv_arc(Rc, Tx, Ty, conv_half_angle_deg, stations):
     return x,y,dict(R=R,x1=x1)
 
 ##Chmaber plus arc geometry
-def chamber_geometry(Rt, contraction_ratio, L_star, Tx, Ty, conv_half_angle_deg, stations);
+def chamber_geometry(Rt, contraction_ratio, L_star, Tx, Ty, conv_half_angle_deg, stations):
 
     ##Radius of Chamber
     Rc = Rt * np.sqrt(contraction_ratio) #radius of chamber as function of throat radius and contraction ratio
 
     #Grabbing upstream converging arc
-    x_arx, y_arc, arc_info = conv_arc(Rc, Rt, Tx, Ty, conv_half_angle_deg, stations)
+    x_arx, y_arc, arc_info = conv_arc(Rc, Tx, Ty, conv_half_angle_deg, stations)
     x1 = arc_info['x1']
 
     #Volume of chamber
@@ -60,7 +60,7 @@ def chamber_geometry(Rt, contraction_ratio, L_star, Tx, Ty, conv_half_angle_deg,
     if L_c <= 0:
         raise ValueError("L_star is too small for the given geometry. Increase L_star or adjust other parameters.")
 
-    return dict(Rc = Rc, L_c = L_c, x_arx = x_arx, y_arc = y_arc, x1 = x1, R_conv = arc_info['R'], Vol_chamber = Vol_chamber, V_total = V_total)
+    return dict(Rc = Rc, L_c = L_c, x_arx = x_arc, y_arc = y_arc, x1 = x1, R_conv = arc_info['R'], Vol_chamber = Vol_chamber, V_total = V_total)
 
 # ##Bell
 def rao_bell(Rt, eps, theta_n_deg, theta_e_deg, length_pct, Ru_over_Rt, Rd_over_Rt, conv_half_angle_deg, cone_half_angle_deg, station_throat_up, stations_throat_down, stations_bell):
@@ -68,8 +68,8 @@ def rao_bell(Rt, eps, theta_n_deg, theta_e_deg, length_pct, Ru_over_Rt, Rd_over_
     #conver shit to radians
     theta_n = np.radians(theta_n_deg)
     theta_e = np.radians(theta_e_deg)
-    alpha = np.radians(conv_half_angle_deg)
-    conv_angle = np.radians(cone_half_angle_deg)
+    alpha = np.radians(cone_half_angle_deg)
+    conv_angle = np.radians(conv_half_angle_deg)
 
     #Exit Radius
     Re = Rt * np.sqrt(eps)
@@ -117,7 +117,7 @@ def rao_bell(Rt, eps, theta_n_deg, theta_e_deg, length_pct, Ru_over_Rt, Rd_over_
     x = np.concatenate([x_throat, x_bell[1:]]) #get rid of duplicate point
     y = np.concatenate([y_throat, y_bell[1:]]) #get rid of duplicate point
 
-    info = dict(Ru = Ru, Rd = Rd, Re = Re, Nx = Nx, Ny = Ny, Ex = Ex, Ey = Ey, Qx = Qx, Qy = Qy)  
+    info = dict(Rt=Rt, Re=Re, Ru=Ru, Rd=Rd, L=L,T=(Tx, Ty), N=(Nx, Ny), Q=(Qx, Qy), E=(Ex, Ey))    
     return x, y, info
 
 ##Engine Contour
@@ -141,7 +141,7 @@ def full_engine_contour(Rt, eps, theta_n_deg,theta_e_deg, contraction_ratio, L_s
     x = np.concatenate([x_chamber, x_arc[1:], x_bell_part])
     y = np.concatenate([y_chamber, y_arc[1:], y_bell_part])
 
-    info = dict(chamber, **bell_info, x_chamber_star=x_chamber_start, total_length= bell_info["E"][0]-x_chamber_start )
+    info = dict(chamber, **bell_info, x_chamber_start=x_chamber_start, total_length= bell_info["E"][0]-x_chamber_start )
 
     return x,y,info
 
