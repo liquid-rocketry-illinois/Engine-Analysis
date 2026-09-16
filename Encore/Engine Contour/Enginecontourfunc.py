@@ -2,6 +2,7 @@
 import numpy as np
 import matplotlib.pyplot as plt
 import ezdxf
+import csv
  
 ###Functions
  
@@ -17,7 +18,7 @@ def throat_goat(m_dot, c_star, chamber_pressure):
     return area_throat, Rt
  
 ##Exit Mach
-def exitqualities(gamma, chamber_pressure, exit_pressure):
+def exit_qualities(gamma, chamber_pressure, exit_pressure):
     Me = np.sqrt((2/(gamma-1)) * ((chamber_pressure/exit_pressure)**((gamma-1)/gamma) - 1))
     eps = (1/Me) * (2/(gamma+1)*(1+((gamma-1)/2)*Me**2))**((gamma+1)/(2*(gamma-1)))
     return Me, eps
@@ -124,24 +125,8 @@ def plot_full_contour(x, y, info, savepath="engine_contour.png"):
     print(f"Saved plot to {savepath}")
     return fig
  
-#CSV export -- origin at the throat (the nozzle's narrowest/"middle" point)
-import csv
- 
+#CSV export
 def export_csv(x, y, filepath="engine_contour.csv"):
-    """
-    Write the wall profile as (distance, radius) pairs to a CSV file, in
-    meters (SI), with the origin (0,0 on the distance axis) at the throat --
-    the narrowest point of the nozzle, where the converging chamber section
-    ends and the diverging bell begins. This is not an artificial shift:
-    x=0 is already the throat by construction in rao_bell() (see the
-    upstream/downstream throat arcs, which are both centered directly above
-    the throat point).
- 
-    Negative distance = upstream of the throat (chamber + converging section)
-    Positive distance = downstream of the throat (diverging bell)
- 
-    Only the upper wall (radius) is written, one row per sampled point.
-    """
     with open(filepath, "w", newline="") as f:
         writer = csv.writer(f)
         writer.writerow(["distance_m", "radius_m"])
@@ -151,28 +136,8 @@ def export_csv(x, y, filepath="engine_contour.csv"):
           f"x range [{x.min():.5f}, {x.max():.5f}] m)")
  
  
-#DXF export -- exact analytic entities (LINE/ARC/ARC/ARC/SPLINE), no sampled polyline
-def export_dxf_analytic(info, x_chamber_start, conv_half_angle_deg, theta_n_deg,
-                         filepath="engine_contour.dxf", mirror=True, units="m"):
-    """
-    Export the wall profile as EXACT analytic DXF entities instead of a
-    densely-sampled polyline:
-      - LINE   for the cylindrical chamber
-      - ARC    for the converging section (perfect circle, no faceting)
-      - ARC    for the upstream throat-entry curve
-      - ARC    for the downstream throat-exit curve
-      - SPLINE for the Rao bell (built directly from its 3 Bezier control
-               points N, Q, E as a clamped degree-2 NURBS -- mathematically
-               identical to the Bezier, not a point-fit approximation)
- 
-    units="m" by default here since every calculation upstream (c_star,
-    throat_goat, exitqualities, chamber_geometry, rao_bell) works entirely
-    in SI -- info's coordinates are already meters, so the $INSUNITS header
-    is set to match. This is a LABEL only: it does not rescale the
-    coordinates written below, so if you ever feed this function geometry
-    computed in different units, update this argument to match, or your
-    CAD import will silently assume the wrong physical scale.
-    """
+#DXF export
+def export_dxf_analytic(info, x_chamber_start, conv_half_angle_deg, theta_n_deg,filepath="engine_contour.dxf", mirror=True, units="m"):
     Rc, x1, R_conv = info["Rc"], info["x1"], info["R_conv"]
     Rt, Ru, Rd = info["Rt"], info["Ru"], info["Rd"]
     N, Q, E = info["N"], info["Q"], info["E"]
