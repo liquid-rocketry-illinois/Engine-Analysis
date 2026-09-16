@@ -5,7 +5,6 @@ from contour_parser import parse_contour
 from hot_gas_temp import calculate_parameters
 from geometric_functions import calculate_geometry
 import matplotlib.pyplot as plt
-from rocketcea.cea_obj import CEA_Obj, add_new_fuel
 from HeatTransferFunct import *
 
 """
@@ -184,7 +183,7 @@ def run_engine(engine):
     #Running the geometry functions on our contour based on our defined channel parameters to get the channel dimensions at every station
     a, w_fin, P_fin, Ac_fin = calculate_geometry(A, x, engine.n_channels, engine.t_BW, engine.min_fin_width)
 
-    cp_gas = 0.2 #Gas specific heat !!!FIX THIS!!! GET THIS VALUE FROM A CALCULATE_CP FUNCTION
+    cp_gas = 0.2*1000 #Gas specific heat !!!FIX THIS!!! GET THIS VALUE FROM A CALCULATE_CP FUNCTION
 
     T1 = [r[5] for r in res]
     T2 = np.ones(len(x)) * engine.T0
