@@ -84,7 +84,7 @@ def calculate_k_gas(M, T):
 def calculate_mu_gas(M, T):
     #write a function here to calculate dynamic viscosity of our gas with mass fractions given by M and temperature T
 
-    mu = 0.3
+    mu = 1
     return mu
 
 def calculate_kc(T2, T3):

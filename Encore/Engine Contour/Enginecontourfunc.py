@@ -126,14 +126,30 @@ def plot_full_contour(x, y, info, savepath="engine_contour.png"):
     return fig
  
 #CSV export
-def export_csv(x, y, filepath="engine_contour.csv"):
+def export_csv(x, y, filepath="engine_contour.csv", dx=None, n_points=500):
+    
+    order = np.argsort(x, kind="stable")
+    x_sorted, y_sorted = x[order], y[order]
+    x_min, x_max = x_sorted[0], x_sorted[-1]
+ 
+    if dx is None:
+        dx = (x_max - x_min) / (n_points - 1)
+ 
+    n_neg = int(np.ceil(-x_min / dx))   # steps needed from 0 down to x_min
+    n_pos = int(np.ceil(x_max / dx))    # steps needed from 0 up to x_max
+ 
+    x_uniform = np.arange(-n_neg, n_pos + 1) * dx   # x=0 guaranteed at index n_neg
+    y_uniform = np.interp(x_uniform, x_sorted, y_sorted)
+ 
     with open(filepath, "w", newline="") as f:
         writer = csv.writer(f)
-        writer.writerow(["distance_m", "radius_m"])
-        for xi, yi in zip(x, y):
+        writer.writerow(["x", "r"])
+        for xi, yi in zip(x_uniform, y_uniform):
             writer.writerow([f"{xi:.8f}", f"{yi:.8f}"])
-    print(f"Saved CSV to {filepath}  ({len(x)} points, origin at throat, "
-          f"x range [{x.min():.5f}, {x.max():.5f}] m)")
+ 
+    actual_dx = x_uniform[1] - x_uniform[0]
+    print(f"Saved CSV to {filepath}  ({len(x_uniform)} points, constant dx={actual_dx:.8f} m, "
+          f"origin at throat [index {n_neg}], x range [{x_uniform.min():.5f}, {x_uniform.max():.5f}] m)")
  
  
 #DXF export

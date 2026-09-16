@@ -17,3 +17,9 @@ def isentropic_rho_ratio(gamma,M):
 def critical_pressure_ratio(gamma):
     p_star_over_p = (2/(gamma+1))**(gamma/(gamma-1))
     return p_star_over_p
+
+#Performace functions
+def thrust_coeff(gamma, exit_pressure, chamber_pressure, exit_area, throat_area):
+     coeff_thrust = np.sqrt((2 * gamma**2) / (gamma - 1) * (2 / (gamma + 1))**((gamma + 1) / (gamma - 1)) * (1 - (exit_pressure / chamber_pressure)**((gamma - 1) / gamma))) + ((exit_pressure / chamber_pressure) - 1) * (exit_area / throat_area)
+     return coeff_thrust
+
