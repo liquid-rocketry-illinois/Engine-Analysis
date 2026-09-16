@@ -19,6 +19,8 @@ def hCoolantDB(mu,kf,cp,rho,v,a,b):
     Dh = 4 * A/P
     Re = rho * v * Dh / mu
 
+    print(f"Re values: Dh: {Dh}, and v: {v}, and mu:{mu}, and Re: {Re}")
+
     if 0.6 > Pr > 160:
         raise ValueError("Prandtl number out of range, use different correlation")
     if  Re < 10000:
@@ -32,7 +34,9 @@ def hCoolantDB(mu,kf,cp,rho,v,a,b):
 
 def RthFin(h,kf,L,finw,dx):
 
-    #Assuming fin with insulated tip
+    # fucked up
+
+    #Assuming fin with insulated tip 
 
     #h = heat transfer coeff from DB
     #kf = thermal conductivity of fluid
@@ -43,6 +47,8 @@ def RthFin(h,kf,L,finw,dx):
     A = finw*dx
     P = 2*(finw+dx)
     m = (h*P/(kf*A))**0.5
+
+
     return( 1/(np.tanh(m*L) * (h*P*kf*A)**0.5) )
 
 def RthBW(kc,d,tBW,dx): # FIX ME 
@@ -147,7 +153,7 @@ def calc_velocity(mdot, rho, a, b):
     returns velocity of fluid in channel
     """
 
-    print(f"mdot: {mdot}")
+    #print(f"mdot: {mdot}")
 
     A = a*b
 
@@ -192,5 +198,38 @@ def update_press(P_i, f, rho, v, L, Dh):
     return P_o
 
 
+def hCoolantG(mu,kf,cp,rho,v,a,b):
 
+    #Gnielinski's simplified correlations
+
+    #mu = dynamic viscosity of fluid
+    #kf = thermal conductivity of fluid
+    #cp = specific heat const pressure of fluid
+    #rho = fluid density
+    #v = fluid velocity
+    #a,b = width and height of channel
+
+    Pr = cp * mu/kf
+    A = a*b  #cross sectional area
+    P = 2*(a+b)
+    Dh = 4 * A/P
+    Re = rho * v * Dh / mu
+
+    #print(f"Re values: Dh: {Dh}, and v: {v}, and mu:{mu}, and Re: {Re}")
+
+    if 0.6 <= Pr <= 1.5:
+        Nu = 0.0214*(Re**0.8-100)*Pr**0.4
+    if 1.5 <= Pr <= 500:
+        Nu = 0.012*(Re**0.87-280)*Pr**0.4
+    else:
+        raise ValueError(f"Pr number of {Pr} is out of range, use different correlation")
+    
+    if  Re < 3000:
+        #raise ValueError(f"Reynolds number of {Re} is out of range, use different correlation")
+        print("REYNOLDS NUMBER IS NOT IN THE RANGE OF THIS CORRELATION - FIX ME!!")
+    
+
+    h = Nu * kf/Dh
+
+    return(h)
 

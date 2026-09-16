@@ -93,7 +93,7 @@ def calculate_parameters(A, x, p0, T0, gamma, R):
 if __name__ == "__main__":
     # geometry comes from the drawn contour, not a hand-typed table
     here = os.path.dirname(os.path.abspath(__file__))
-    path = sys.argv[1] if len(sys.argv) > 1 else os.path.join(here, "engine_contour.csv")
+    path = sys.argv[1] if len(sys.argv) > 1 else os.path.join(here, "rocket_contour_constant_dx.csv")
     geo = parse_contour(path)
     x, A = geo["x"], geo["A"]
 

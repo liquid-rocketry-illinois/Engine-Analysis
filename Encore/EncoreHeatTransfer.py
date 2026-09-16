@@ -66,6 +66,12 @@ def run_graphs(T1, T2, T3, T_inf, x):
         (T_inf, "T_inf - coolant bulk"),
     ]
 
+    print("\n")
+    print(f"Max Temp Values:")
+    print(f"T2 - Wall Gas Max: {max(T2)} k")
+    print(f"T3 - Wall Fluid Max: {max(T3)} k")
+    print(f"T_inf - Coolant Max: {max(T_inf)} k")
+
     fig, axes = plt.subplots(2, 2, figsize=(10, 8), sharex=True)
     for ax, (T, label) in zip(axes.flat, series):
         ax.plot(x, T, linewidth=2, color="#1f4e79")
@@ -82,7 +88,8 @@ def run_graphs(T1, T2, T3, T_inf, x):
     plt.show()
 
 def run_section(A, Dt, Rc_throat, a, b, fin_width, t_BW, R, gamma, cp_gas, P0, T0, T1, T_inf, M, mdot, c_star, dx):
-    #Redefining all our inputs to standard metric units
+    #Redefining all our inputs to standard metric units - (getting rid of all this bc we now only in meters)
+    '''
     A = A/1000000               #mm2 to m2 ----------------- Is this right ?????????
     Dt = Dt/1000                #mm to m
     Rc_throat = Rc_throat/1000  #mm to m
@@ -90,6 +97,7 @@ def run_section(A, Dt, Rc_throat, a, b, fin_width, t_BW, R, gamma, cp_gas, P0, T
     b = b/1000                  #mm to m
     fin_width = fin_width/1000  #mm to m
     t_BW = t_BW/1000            #mm to m
+    '''
     P0 = P0*6894.76             #psia to Pa 
 
     #Define residual tolerance for T2 for iteration
@@ -101,14 +109,14 @@ def run_section(A, Dt, Rc_throat, a, b, fin_width, t_BW, R, gamma, cp_gas, P0, T
     rt = Dt/2
     At = np.pi*rt**2
 
-    u_fluid = calc_velocity(mdot, rho_fluid, a, b) #Fluid velocity in the channel
-    print(f"a is : {a} and b is : {b}")
+    u_fluid = calc_velocity(mdot, rho_fluid, a, b) #Fluid velocity in the channel 
+    #print(f"a is : {a} and b is : {b}")
 
     mu_gas = calculate_mu_gas(M, T1) #Gas dynamic viscosity
     k_gas = calculate_k_gas(M, T1) #Gas thermal conductivity
     Pr = pran(cp_gas, mu_gas, k_gas) #Gas Prandtl number
 
-    h2 = hCoolantDB(mu_gas,k_f,cp_fluid,rho_fluid,u_fluid,a,b) #Heat transfer coefficient from the base wall into the coolant
+    h2 = hCoolantG(viscosity_fluid,k_f,cp_fluid,rho_fluid,u_fluid,a,b) #Heat transfer coefficient from the base wall into the coolant
 
     #Defining variables so they're in scope for after the loop
     T2_guess_prev = 0
@@ -121,16 +129,16 @@ def run_section(A, Dt, Rc_throat, a, b, fin_width, t_BW, R, gamma, cp_gas, P0, T
     R_tot = 0
     Q = 0
 
-    while(T2_guess_prev - T2_guess > residual_tol):
+    while(abs(T2_guess_prev - T2_guess) > residual_tol):
         T2_guess_prev = T2_guess
         T3_guess_prev = T3_guess
-        kc = calculate_kc(T2_guess, T3_guess) #Thermal conductivity of inconel 718
+        kc = calculate_kc(T2_guess, T3_guess) #Thermal conductivity of inconel 718 - 0.2
 
         h1 = h_bartz(T2_guess, T0, gamma, M, Dt, mu_gas, cp_gas, Pr, P0, c_star, Rc_throat, At, A)
 
         Rconv_1 = RthConv(h1, a+fin_width, dx)
         R_bw = RthBW(kc, d, t_BW, dx)
-        R_fin = RthFin(h2,kc,b,fin_width,dx)
+        R_fin = RthFin(h2,kc,b,fin_width,dx) # causing ERROR - div by zero 
         Rconv_2 = RthConv(h2, a, dx)
         R_tot = Rconv_1 + R_bw + 1/((1/R_fin)+(1/Rconv_2))
 
@@ -143,7 +151,7 @@ def run_section(A, Dt, Rc_throat, a, b, fin_width, t_BW, R, gamma, cp_gas, P0, T
 
     m = rho_fluid * a * b * dx #DEFINE THIS SHIT LATER THIS SHOULD BE MASS PER UNIT SECTION
     t = dx/u_fluid #Time it takes for fluid to travel through the section
-    R_fluid = 1/((1/R_fin)+(1/Rconv_2)) #Total thermal resistance from base and fin to fluid
+    R_fluid = 1/((1/R_fin)+(1/Rconv_2)) #Total thermal resistance from base and fin to fluid  ---- R_fin is ZERO - div by ZERO ERROR !!
     Q_fluid = (T3 - T_inf)/R_fluid #Heat rate into the fluid
     A_fluid = dx*(a+2*b)
     T_inf_next = T_inf + (Q_fluid*A_fluid*t)/(m*cp_fluid) #The next section's T_inf is the current section's T_inf plus the heat added to the fluid over the time it takes to travel through the section
@@ -158,8 +166,20 @@ def run_engine(engine):
     chamber_geo = parse_contour(path)
     x, A = chamber_geo["x"], chamber_geo["A"]
     dx = x[1]-x[0]
+
     #Running the hot gas calculations based on our defined inputs and the contour from the csv. Included in the "res" variable are x, A, area ratio, M, p, and T in that order
-    M, A_star, mdot, res = calculate_parameters(A, x, engine.P0, engine.T0, engine.gamma, engine.R)
+    M, A_star, mdot, res = calculate_parameters(A, x, engine.P0*6894.76, engine.T0, engine.gamma, engine.R)
+    #print(f"calc params variables: A:{A} ; x:{x} ; P0:{engine.P0} ; T0:{engine.T0} ; gamma:{engine.gamma} ; R: {engine.R}")
+    #print(f"Mach fro calc params func: {M}")
+
+     # calculate the m dot of fuel and in each chan
+    # mdot var is chocked mass flow thru the throat 
+    #print(f"Mdot total is {mdot} kg/s")
+    # manual overide 
+    #mdot = 2
+    OF = 1.3 # define this elsewhere - FIX ME
+    mdot_f = mdot / (OF + 1)
+    mdot_f_c = mdot_f / engine.n_channels
 
     #Running the geometry functions on our contour based on our defined channel parameters to get the channel dimensions at every station
     a, w_fin, P_fin, Ac_fin = calculate_geometry(A, x, engine.n_channels, engine.t_BW, engine.min_fin_width)
@@ -172,7 +192,7 @@ def run_engine(engine):
     T_inf = np.ones(len(x)) * engine.T_inf_0
     #We now have all required inputs to run through our stations. We will start at the back end and go towards the injector. They will be zero-indexed.
     for i in range(len(x)):
-        T2[-1-i], T3[-1-i], Tinf_next = run_section(A[-1 - i], chamber_geo["D_t"], chamber_geo["Rc_throat_up"], a[-1-i], engine.h_c, Ac_fin[-1-i], engine.t_BW, engine.R, engine.gamma, cp_gas, engine.P0, engine.T0, T1[-1-i], T_inf[-1-i],M[-1-i], mdot, engine.c_star, dx)
+        T2[-1-i], T3[-1-i], Tinf_next = run_section(A[-1 - i], chamber_geo["D_t"], chamber_geo["Rc_throat_up"], a[-1-i], engine.h_c, Ac_fin[-1-i], engine.t_BW, engine.R, engine.gamma, cp_gas, engine.P0, engine.T0, T1[-1-i], T_inf[-1-i],M[-1-i], mdot_f_c, engine.c_star, dx)
         if i < len(x)-1:
             T_inf[-2-i] = Tinf_next
 
@@ -181,17 +201,17 @@ def run_engine(engine):
 if __name__ == "__main__":
     # All of our input parameters are defined here
     Encore = Engine(
-        n_channels=9,
+        n_channels=40,
         c_star=1900, #"idk bruh change this",
-        t_BW=2,
-        P0=450,
-        T0=3200,
-        contour_file_name="engine_contour.csv",
-        min_fin_width=1,
-        h_c = 6.35, # this is in mm we should also make this an input someday 
+        t_BW= 0.15 * 0.0254, #m
+        P0=450, # in psia
+        T0=3200, # in K
+        contour_file_name="rocket_contour_constant_dx.csv", # This is in m !!!!!!!!!!
+        min_fin_width=1/1000,
+        h_c = 0.375 * 0.0254, # in meters 
         gamma=1.22,
         R=320,
-        M=[0.05, 0.36, 0.29, 0.01, 0.05, 0.24],
+        M=[0.05, 0.36, 0.29, 0.01, 0.05, 0.24], # mass fractions 
         T_inf_0=300
     )
 
