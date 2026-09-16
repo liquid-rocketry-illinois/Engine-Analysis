@@ -56,7 +56,40 @@ class Engine:
         self.M = M                              # Mass fractions of: CO, CO2, H20, O, OH, O2, in that order
         self.T_inf_0 = T_inf_0                  # K - initial temperature of the coolant fluid
 
-def run_graphs(T1, T2, T3, T_inf, x):
+##Claude CSV overlay
+def overlay_contour_on_axes(axes, x, A):
+    """
+    Overlay the engine's radius profile (derived from the same contour-based
+    area array A used everywhere else in this script) onto each subplot in
+    `axes`, on its own secondary y-axis, so you can visually line up each
+    temperature curve against the nozzle shape (chamber / throat / bell).
+
+    axes : array of matplotlib Axes (the 2x2 grid from run_graphs)
+    x    : axial position array [m] -- same x already used for T1/T2/T3/T_inf
+    A    : cross-sectional area array [m^2] -- same A parsed from the contour
+           CSV in run_engine(); radius is derived the same way it already is
+           in run_section() (r = sqrt(A/pi)), so this uses no new assumptions.
+
+    The radius axis is deliberately GROUNDED at 0 and drawn symmetrically
+    (+r and -r, with a light fill between) rather than left to auto-scale.
+    Auto-scaling zooms tightly around just [r.min(), r.max()], which crops
+    out the zero baseline and makes a normal, gentle nozzle taper look like
+    an exaggerated sharp spike -- grounding it restores the actual
+    proportions so the converging/throat/diverging shape reads correctly.
+    """
+    r = np.sqrt(A / np.pi)
+    r_max = r.max()
+    for ax in np.ravel(axes):
+        ax_r = ax.twinx()
+        ax_r.plot(x, r, color="gray", linewidth=1.2, alpha=0.7)
+        ax_r.plot(x, -r, color="gray", linewidth=1.2, alpha=0.7)
+        ax_r.fill_between(x, r, -r, color="lightgray", alpha=0.15)
+        ax_r.set_ylim(-r_max * 1.15, r_max * 1.15)
+        ax_r.set_ylabel("Radius [m]", color="gray", fontsize=8)
+        ax_r.tick_params(axis="y", labelcolor="gray", labelsize=7)
+
+
+def run_graphs(T1, T2, T3, T_inf, x,A=None):
     """Plot each temperature profile on its own axes in a 2x2 grid."""
     series = [
         (T1, "T1 - hot gas"),
@@ -76,6 +109,9 @@ def run_graphs(T1, T2, T3, T_inf, x):
         ax.plot(x, T, linewidth=2, color="#1f4e79")
         ax.set_title(label)
         ax.grid(True, linewidth=0.5, alpha=0.3)
+
+    if A is not None:
+        overlay_contour_on_axes(axes, x, A)
 
     for ax in axes[-1, :]:
         ax.set_xlabel("x [m]")
@@ -153,7 +189,8 @@ def run_section(A, Dt, Rc_throat, a, b, fin_width, t_BW, R, gamma, cp_gas, P0, T
     R_fluid = 1/((1/R_fin)+(1/Rconv_2)) #Total thermal resistance from base and fin to fluid  ---- R_fin is ZERO - div by ZERO ERROR !!
     Q_fluid = (T3 - T_inf)/R_fluid #Heat rate into the fluid
     A_fluid = dx*(a+2*b)
-    T_inf_next = T_inf + (Q_fluid*A_fluid*t)/(m*cp_fluid) #The next section's T_inf is the current section's T_inf plus the heat added to the fluid over the time it takes to travel through the section
+    # T_inf_next = T_inf + (Q_fluid*A_fluid*t)/(m*cp_fluid) #The next section's T_inf is the current section's T_inf plus the heat added to the fluid over the time it takes to travel through the section
+    T_inf_next = T_inf + (Q_fluid) / (mdot * cp_fluid) # ALECS VERSION
 
     return T2, T3, T_inf_next
 
@@ -195,7 +232,7 @@ def run_engine(engine):
         if i < len(x)-1:
             T_inf[-2-i] = Tinf_next
 
-    run_graphs(T1, T2, T3, T_inf, x)
+    run_graphs(T1, T2, T3, T_inf, x,A)
 
 if __name__ == "__main__":
     # All of our input parameters are defined here
@@ -205,7 +242,7 @@ if __name__ == "__main__":
         t_BW= 0.15 * 0.0254, #m
         P0=450, # in psia
         T0=3200, # in K
-        contour_file_name="rocket_contour_constant_dx.csv", # This is in m !!!!!!!!!!
+        contour_file_name="engine_contour.csv", # This is in m !!!!!!!!!!
         min_fin_width=1/1000,
         h_c = 0.375 * 0.0254, # in meters 
         gamma=1.22,

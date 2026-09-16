@@ -48,7 +48,7 @@ fig.show()
 
 #csv 
 from Enginecontourfunc import export_csv
-export_csv(x, y, filepath="/Users/jackdean/Desktop/VSFolder/Encore/Repo Balls Bum/Engine-Analysis/Encore/Engine Contour/engine_contour.csv")
+export_csv(x, y, filepath="engine_contour.csv")
 
 #DXF
 from Enginecontourfunc import export_dxf_analytic
