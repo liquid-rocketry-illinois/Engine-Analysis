@@ -78,6 +78,3 @@ isentropic_thurst,isentropic_isp = thrust_isp(gamma, exit_mach, exit_pressure, c
 print(f"Engine Thrust: {isentropic_thurst}N and ISP: {isentropic_isp} s")
 
 ###Heat Transfer Stuff Here
-
-
-##Varun fucking with shit
