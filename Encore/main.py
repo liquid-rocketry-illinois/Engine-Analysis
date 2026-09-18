@@ -13,13 +13,12 @@ exit_mach = 2 #exit mach CEA
 gamma = 1.1288
 cp = 8.37*1000 #J/kg K 
 R_spec = (cp*(gamma-1))/gamma #J/kg K
-L_star = 1.5 #m
+L_star = 1.2 #m
 exit_pressure = 14.7 * psi_to_pa #pa
 
 ##Design Inputs
 theta_n_deg = 27 #deg from rao tables
 theta_e_deg = 11 #from Rao tables
-L_star = 1 #m
 contraction_ratio = 7 #free design choice, how stubby you want this bitch
 conv_half_angle_deg = 30 #deg, wall angle between the start of thraot and entry arc
 length_pct = 0.8 #current agreed upon values
