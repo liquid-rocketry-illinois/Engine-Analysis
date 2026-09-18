@@ -16,6 +16,20 @@ R_spec = (cp*(gamma-1))/gamma #J/kg K
 L_star = 1.2 #m
 exit_pressure = 14.7 * psi_to_pa #pa
 
+##Regen Geo Params
+n_channels=20,
+c_star=1900,
+t_BW= 0.0625 * 0.0254,
+P0=450,
+T0=2500,
+contour_file_name="engine_contour.csv",
+min_fin_width=1/10000,
+h_c = 0.375 * 0.0254,
+gamma=1.22,
+R=320,
+M=[0.05, 0.36, 0.29, 0.01, 0.05, 0.24],
+T_inf_0=300
+
 ##Design Inputs
 theta_n_deg = 27 #deg from rao tables
 theta_e_deg = 11 #from Rao tables
@@ -76,3 +90,24 @@ isentropic_thurst,isentropic_isp = thrust_isp(gamma, exit_mach, exit_pressure, c
 print(f"Engine Thrust: {isentropic_thurst}N and ISP: {isentropic_isp} s")
 
 ###Heat Transfer Stuff Here
+
+from EncoreHeatTransfer import Engine, run_engine
+
+Encore = Engine(
+    n_channels=20,
+    c_star=1900,
+    t_BW= 0.0625 * 0.0254,
+    P0=450,
+    T0=2500,
+    contour_file_name="engine_contour.csv",
+    min_fin_width=1/10000,
+    h_c = 0.375 * 0.0254,
+    gamma=1.22,
+    R=320,
+    M=[0.05, 0.36, 0.29, 0.01, 0.05, 0.24],
+    T_inf_0=300
+)
+ 
+run_engine(Encore)
+
+
