@@ -1,5 +1,5 @@
 ###Running Script
-import matplotlib as plt
+import matplotlib.pyplot as plt
 
 ##Useful english to SI conversions
 psi_to_pa = 6894.76
@@ -48,7 +48,7 @@ x,y,info = full_engine_contour(Rt, eps, theta_n_deg,theta_e_deg, contraction_rat
 #Plot
 from Enginecontourfunc import plot_full_contour
 fig = plot_full_contour(x, y, info, savepath="/Users/jackdean/Desktop/VSFolder/Encore/Repo Balls Bum/Engine-Analysis/Encore/Engine Contour/engine_contour.png")
-fig.show()
+plt.show()
 
 #csv 
 from Enginecontourfunc import export_csv
