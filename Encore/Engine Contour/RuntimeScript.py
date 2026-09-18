@@ -76,3 +76,5 @@ mdot_choked_form = choked_mdot(gamma,R_spec, chamber_pressure, area_throat, cham
 from Enginecontourcheck import thrust_isp
 isentropic_thurst,isentropic_isp = thrust_isp(gamma, exit_mach, exit_pressure, chamber_temp, R_spec, chamber_pressure, m_dot, g0, eps*area_throat)
 print(f"Engine Thrust: {isentropic_thurst}N and ISP: {isentropic_isp} s")
+
+###Heat Transfer Stuff Here
