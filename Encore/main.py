@@ -6,27 +6,24 @@ psi_to_pa = 6894.76
 
 ##Sizing Params
 m_dot = 2 #kg/s
-chamber_pressure = 450 * psi_to_pa #Pa
-chamber_temp = 3000 #K
+chamber_pressure = 464.7 * psi_to_pa #Pa
+chamber_temp = 3595 #K
 eps = 6 #expasion Ratio CEA
-exit_mach = 2 #exit mach CEA
+exit_mach = 2.715 #exit mach CEA
 gamma = 1.1288
 cp = 8.37*1000 #J/kg K 
 R_spec = (cp*(gamma-1))/gamma #J/kg K
 L_star = 1.2 #m
 exit_pressure = 14.7 * psi_to_pa #pa
+c_star = 1915
 
 ##Regen Geo Params
-n_channels=40
+n_channels=50
 # c_star=1900 -- this is already calcuated with c_star func. We cna use CEA FIX THIS
 t_BW= 0.0625 * 0.0254
-P0=450
-T0=2500
 contour_file_name="engine_contour.csv"
-min_fin_width=1/10000
+min_fin_width=1/1000
 h_c = 0.375 * 0.0254
-gamma=1.22
-R=320
 M=[0.05, 0.36, 0.29, 0.01, 0.05, 0.24]
 T_inf_0=300
 
@@ -48,8 +45,8 @@ tol_pct = 10E-7 #tol
 g0 = 9.8 #m/s
 
 ##Calc Contour
-from Enginecontourfunc import c_star_func
-c_star = c_star_func(gamma, R_spec, chamber_temp)
+# from Enginecontourfunc import c_star_func
+# c_star = c_star_func(gamma, R_spec, chamber_temp)
 
 from Enginecontourfunc import throat_goat
 area_throat, Rt = throat_goat(m_dot, c_star,chamber_pressure)
@@ -97,13 +94,13 @@ Encore = Engine(
     n_channels=n_channels,
     c_star=c_star,
     t_BW=t_BW,
-    P0=P0,
-    T0=T0,
+    P0=chamber_pressure,
+    T0=chamber_temp,
     contour_file_name="engine_contour.csv",
     min_fin_width=min_fin_width,
     h_c=h_c,
     gamma=gamma,
-    R=R,
+    R=R_spec,
     M=M,
     T_inf_0=T_inf_0
 )
