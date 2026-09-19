@@ -267,5 +267,7 @@ def CEA_numbers(p_c,r_of,p_e,mdot):
     M_e = rcea.get_MachNumber(Pc=p_c,MR=r_of,eps=eps)
     print(f'Exit Mach {M_e}')
     Thrust = ISPU*mdot
+    cstar = rcea.get_Cstar(p_c, r_of)
+    print(f'Cstar {cstar}')
 
-    return([eps,t_c,Cp,gamma,gamma2,gamma3,ISPU,ISP,M_e,Thrust])
+    return([eps,t_c,Cp,gamma,gamma2,gamma3,ISPU,ISP,M_e,Thrust,cstar])

@@ -5,17 +5,18 @@ import matplotlib.pyplot as plt
 psi_to_pa = 6894.76
 
 ##Sizing Params
+from Enginecontourfunc import *
 m_dot = 2 #kg/s
-chamber_pressure = 464.7 * psi_to_pa #Pa
-chamber_temp = 3595 #K
+ofratio = 1.2
+exit_pressure = 101325 #Pa = 1atm
+chamber_pressure = 3203993 #Pa = 464 psia
+
+CEA = CEA_numbers(chamber_pressure,ofratio,exit_pressure,m_dot)
+[eps,chamber_temp,cp,gamma,gamma2,gamma3,ISPU,ISP,exit_mach,Thrust,c_star] = CEA
+
 eps = 6 #expasion Ratio CEA
-exit_mach = 2.715 #exit mach CEA
-gamma = 1.1288
-cp = 8.37*1000 #J/kg K 
 R_spec = (cp*(gamma-1))/gamma #J/kg K
 L_star = 1.2 #m
-exit_pressure = 14.7 * psi_to_pa #pa
-c_star = 1915
 
 ##Regen Geo Params
 n_channels=50
