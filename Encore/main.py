@@ -17,17 +17,17 @@ L_star = 1.2 #m
 exit_pressure = 14.7 * psi_to_pa #pa
 
 ##Regen Geo Params
-n_channels=20,
-c_star=1900,
-t_BW= 0.0625 * 0.0254,
-P0=450,
-T0=2500,
-contour_file_name="engine_contour.csv",
-min_fin_width=1/10000,
-h_c = 0.375 * 0.0254,
-gamma=1.22,
-R=320,
-M=[0.05, 0.36, 0.29, 0.01, 0.05, 0.24],
+n_channels=40
+# c_star=1900 -- this is already calcuated with c_star func. We cna use CEA FIX THIS
+t_BW= 0.0625 * 0.0254
+P0=450
+T0=2500
+contour_file_name="engine_contour.csv"
+min_fin_width=1/10000
+h_c = 0.375 * 0.0254
+gamma=1.22
+R=320
+M=[0.05, 0.36, 0.29, 0.01, 0.05, 0.24]
 T_inf_0=300
 
 ##Design Inputs
@@ -94,18 +94,18 @@ print(f"Engine Thrust: {isentropic_thurst}N and ISP: {isentropic_isp} s")
 from EncoreHeatTransfer import Engine, run_engine
 
 Encore = Engine(
-    n_channels=20,
-    c_star=1900,
-    t_BW= 0.0625 * 0.0254,
-    P0=450,
-    T0=2500,
+    n_channels=n_channels,
+    c_star=c_star,
+    t_BW=t_BW,
+    P0=P0,
+    T0=T0,
     contour_file_name="engine_contour.csv",
-    min_fin_width=1/10000,
-    h_c = 0.375 * 0.0254,
-    gamma=1.22,
-    R=320,
-    M=[0.05, 0.36, 0.29, 0.01, 0.05, 0.24],
-    T_inf_0=300
+    min_fin_width=min_fin_width,
+    h_c=h_c,
+    gamma=gamma,
+    R=R,
+    M=M,
+    T_inf_0=T_inf_0
 )
  
 run_engine(Encore)
