@@ -4,9 +4,13 @@ import numpy as np
 from math import *
 import matplotlib.pyplot as plt
 from rocketcea.cea_obj_w_units import CEA_Obj
+from rocketcea.cea_obj import add_new_fuel
+import csv
+
+
 class EngineContour:
     def __init__(self, Thrust=2500, r_of=2.2, p_c=300, L=1.2, p_e=0.9,
-                 chamberdia=3 * 0.0254, Contraction_angle=np.deg2rad(45),
+                 chamberdia=3, Contraction_angle=np.deg2rad(45),
                  L_f=1, digits=10, oxidizerName="LOX", fuel_Name="Isopropanol"):
 
         self.Thrust = Thrust  # Thrust in Newtons
@@ -300,10 +304,39 @@ class EngineContour:
         #ax.axhline(0, color='black', linewidth=1)  # X-axis reference line
         ax.set_ylim(bottom=min(min(y), min(y_mirrored)) * 1.1)  # Adjust y-axis limits
 
+        # Save the plot (dpi=300 ensures high resolution)
+        fig.savefig("engine_contour.png", dpi=300, bbox_inches='tight')
+        
+        # Display the plot in a window
+        plt.show()
+        
         return fig, ax
 
-    def get_array(self):
-        return self.contour_array
+    def save_csv(self, filename="contour_half.csv"):
+        # Extract x and y coordinates from the contour array
+        x, y = zip(*self.contour_array)
+
+        # Open the file and save just the X and Y (one half)
+        with open(filename, mode='w', newline='') as file:
+            writer = csv.writer(file)
+            
+            # Write the header
+            writer.writerow(["X", "Y"])
+            
+            # Write the data rows
+            for row in zip(x, y):
+                writer.writerow(row)
 
 
+card = """
+        fuel C3H8O-2propanol C 3 H 8 O 1  wt%=70.0
+        h,cal=-65133.     t(k)=298.15   rho=0.786
+        fuel water H 2.0 O 1.0  wt%=30.0
+        h,cal=-68308.  t(k)=298.15 rho,g/cc = 0.9998
+        """
+add_new_fuel('IPA70', card)
 
+Encore = EngineContour(5000,1.2,450,1,0.9,4,np.deg2rad(45),1,6,"LOX",'IPA70')
+Encore.size_engine()
+Encore.plot_contour()
+Encore.save_csv()

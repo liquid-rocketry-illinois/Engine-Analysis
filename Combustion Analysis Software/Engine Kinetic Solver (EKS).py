@@ -57,7 +57,7 @@ def calculate_pintle_injector(mdot_total, OF_overall, A_ox, A_fuel, r_ox, r_fuel
     TMR = (mdot_ox * v_ox) / (mdot_fuel_core * v_fuel)
     
     v_relative = np.sqrt(v_ox**2 + v_fuel**2) 
-    SMD_microns = 8000 / v_relative 
+    SMD_microns = 8000 / v_relative  #From Arthur Lefebvre's textbook Atomization and Sprays, combined with TRW's historical pintle data
     
     K_evap = 1.5 * 1e6 
     t_evap = (SMD_microns**2) / K_evap
