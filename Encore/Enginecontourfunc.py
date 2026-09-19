@@ -18,10 +18,10 @@ def throat_goat(m_dot, c_star, chamber_pressure):
     return area_throat, Rt
  
 ##Exit Mach BROKEN CIRCULAR LOGIC
-def exit_qualities(gamma, chamber_pressure, exit_pressure):
-    Me = np.sqrt((2/(gamma-1)) * ((chamber_pressure/exit_pressure)**((gamma-1)/gamma) - 1))
-    eps = (1/Me) * (2/(gamma+1)*(1+((gamma-1)/2)*Me**2))**((gamma+1)/(2*(gamma-1)))
-    return Me, eps
+# def exit_qualities(gamma, chamber_pressure, exit_pressure):
+#     Me = np.sqrt((2/(gamma-1)) * ((chamber_pressure/exit_pressure)**((gamma-1)/gamma) - 1))
+#     eps = (1/Me) * (2/(gamma+1)*(1+((gamma-1)/2)*Me**2))**((gamma+1)/(2*(gamma-1)))
+#     return Me, eps
  
 ##Converging Section Arc
 def conv_arc(Rc, Tx, Ty, conv_half_angle_deg, stations):

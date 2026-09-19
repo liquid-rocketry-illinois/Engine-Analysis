@@ -24,7 +24,7 @@ t_BW= 0.0625 * 0.0254
 contour_file_name="engine_contour.csv"
 min_fin_width=1/1000
 h_c = 0.375 * 0.0254
-M=[0.05, 0.36, 0.29, 0.01, 0.05, 0.24]
+M= [0.05, 0.36, 0.29, 0.01, 0.05, 0.24]
 T_inf_0=300
 
 ##Design Inputs
@@ -87,9 +87,9 @@ isentropic_thurst,isentropic_isp = thrust_isp(gamma, exit_mach, exit_pressure, c
 print(f"Engine Thrust: {isentropic_thurst}N and ISP: {isentropic_isp} s")
 
 ###Heat Transfer Stuff Here
-
 from EncoreHeatTransfer import Engine, run_engine
 
+#Class
 Encore = Engine(
     n_channels=n_channels,
     c_star=c_star,
