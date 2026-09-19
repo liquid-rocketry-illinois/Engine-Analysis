@@ -43,7 +43,7 @@ rho_fluid = 785 # kg / m3 (const.)
  
 class Engine:
     def __init__(self, n_channels, c_star, t_BW, P0, T0, contour_file_name,
-                 min_fin_width, h_c, gamma, R, M, T_inf_0):
+                 min_fin_width, h_c, gamma, R, M, T_inf_0, OF):
         self.n_channels = n_channels            # number of channels
         self.c_star = c_star
         self.t_BW = t_BW                        # mm - bottom wall thickness
@@ -56,6 +56,7 @@ class Engine:
         self.R = R                              # J/kg K - specific gas constant for our molecular weights
         self.M = M                              # Mass fractions of: CO, CO2, H20, O, OH, O2, in that order
         self.T_inf_0 = T_inf_0                  # K - initial temperature of the coolant fluid
+        self.OF = OF                            # OF - ox to fuel ratio - make sure it is up to date with the CEA
  
 ##Claude CSV overlay
 def overlay_contour_on_axes(axes, x, A):
@@ -186,7 +187,7 @@ def run_engine(engine):
  
     M, A_star, mdot, res = calculate_parameters(A, x, engine.P0*6894.76, engine.T0, engine.gamma, engine.R)
  
-    OF = 1.3 # define this elsewhere - FIX ME
+    OF = engine.OF
     mdot_f = mdot / (OF + 1)
     mdot_f_c = mdot_f / engine.n_channels
  
@@ -203,20 +204,4 @@ def run_engine(engine):
  
     run_graphs(T1, T2, T3, T_inf, x,A)
  
-if __name__ == "__main__":
-    Encore = Engine(
-        n_channels=20,
-        c_star=1900,
-        t_BW= 0.0625 * 0.0254,
-        P0=450,
-        T0=2500,
-        contour_file_name="engine_contour.csv",
-        min_fin_width=1/10000,
-        h_c = 0.375 * 0.0254,
-        gamma=1.22,
-        R=320,
-        M=[0.05, 0.36, 0.29, 0.01, 0.05, 0.24],
-        T_inf_0=300
-    )
- 
-    run_engine(Encore)
+
