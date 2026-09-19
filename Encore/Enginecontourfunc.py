@@ -39,21 +39,37 @@ def conv_arc(Rc, Tx, Ty, conv_half_angle_deg, stations):
     return x,y,dict(R=R,x1=x1)
  
 ##Chmaber plus arc geometry
-def chamber_geometry(Rt, contraction_ratio, L_star, Tx, Ty, conv_half_angle_deg, stations):
+def chamber_geometry(Rt, Ru, contraction_ratio, L_star, Tx, Ty, conv_half_angle_deg, stations):
     Rc = Rt * np.sqrt(contraction_ratio)
-    x_arx, y_arc, arc_info = conv_arc(Rc, Tx, Ty, conv_half_angle_deg, stations)
+    x_arc, y_arc, arc_info = conv_arc(Rc, Tx, Ty, conv_half_angle_deg, stations)
     x1 = arc_info['x1']
     trapz = getattr(np, "trapezoid", None) or np.trapz
-    Vol_chamber = trapz(np.pi * y_arc**2, x_arx)
-    Vol_chamber = abs(Vol_chamber)
+
+    # Converging fillet volume (cylinder -> Tx,Ty)
+    Vol_conv = abs(trapz(np.pi * y_arc**2, x_arc))
+
+    # Throat-entrance fillet volume (Tx,Ty -> throat at x=0, Rt) -- previously missing
+    conv_half_angle_rad = np.radians(conv_half_angle_deg)
+    ang_start = -(np.pi/2 + conv_half_angle_rad)
+    ang_end = -np.pi/2
+    ang_up = np.linspace(ang_start, ang_end, stations)
+    x_up = Ru * np.cos(ang_up)
+    y_up = Ru * np.sin(ang_up) + Ru + Rt
+    Vol_throat_up = abs(trapz(np.pi * y_up**2, x_up))
+
+    Vol_chamber = Vol_conv + Vol_throat_up
+
     At = np.pi * Rt**2
     V_total = L_star * At
-    Ac = np.pi *Rc**2
-    L_c = (V_total - Vol_chamber)/Ac
+    Ac = np.pi * Rc**2
+    L_c = (V_total - Vol_chamber) / Ac
     if L_c <= 0:
         raise ValueError("L_star is too small for the given geometry. Increase L_star or adjust other parameters.")
-    return dict(Rc = Rc, L_c = L_c, x_arc = x_arx, y_arc = y_arc, x1 = x1, R_conv = arc_info['R'], Vol_chamber = Vol_chamber, V_total = V_total)
- 
+
+    return dict(Rc=Rc, L_c=L_c, x_arc=x_arc, y_arc=y_arc, x1=x1,
+                R_conv=arc_info['R'], Vol_chamber=Vol_chamber,
+                Vol_conv=Vol_conv, Vol_throat_up=Vol_throat_up, V_total=V_total)
+
 ##Bell
 def rao_bell(Rt, eps, theta_n_deg, theta_e_deg, length_pct, Ru_over_Rt, Rd_over_Rt, conv_half_angle_deg, cone_half_angle_deg, station_throat_up, stations_throat_down, stations_bell):
     theta_n = np.radians(theta_n_deg)
@@ -93,19 +109,20 @@ def rao_bell(Rt, eps, theta_n_deg, theta_e_deg, length_pct, Ru_over_Rt, Rd_over_
     return x, y, info
  
 ##Engine Contour
-def full_engine_contour(Rt, eps, theta_n_deg,theta_e_deg, contraction_ratio, L_star, conv_half_angle_deg, length_pct, cone_half_angle_deg, Ru_over_Rt, Rd_over_Rt, stations_bell, station_throat_up, stations_throat_down):
+def full_engine_contour(Rt, eps, theta_n_deg, theta_e_deg, contraction_ratio, L_star, conv_half_angle_deg, length_pct, cone_half_angle_deg, Ru_over_Rt, Rd_over_Rt, stations_bell, station_throat_up, stations_throat_down):
     x_bell_part, y_bell_part, bell_info = rao_bell(Rt, eps, theta_n_deg, theta_e_deg, length_pct, Ru_over_Rt, Rd_over_Rt, conv_half_angle_deg, cone_half_angle_deg, station_throat_up, stations_throat_down, stations_bell)
     Tx, Ty = bell_info["T"]
-    chamber = chamber_geometry(Rt, contraction_ratio, L_star, Tx, Ty, conv_half_angle_deg, stations_bell)
+    Ru = bell_info["Ru"]
+    chamber = chamber_geometry(Rt, Ru, contraction_ratio, L_star, Tx, Ty, conv_half_angle_deg, stations_throat_down)
     Rc, L_c = chamber["Rc"], chamber["L_c"]
     x_arc, y_arc, x1 = chamber["x_arc"], chamber["y_arc"], chamber["x1"]
-    x_chamber_start = x1-L_c
+    x_chamber_start = x1 - L_c
     x_chamber = np.linspace(x_chamber_start, x1, stations_throat_down)
     y_chamber = np.full_like(x_chamber, Rc)
     x = np.concatenate([x_chamber, x_arc[1:], x_bell_part])
     y = np.concatenate([y_chamber, y_arc[1:], y_bell_part])
-    info = dict(chamber, **bell_info, x_chamber_start=x_chamber_start, total_length= bell_info["E"][0]-x_chamber_start )
-    return x,y,info
+    info = dict(chamber, **bell_info, x_chamber_start=x_chamber_start, total_length=bell_info["E"][0] - x_chamber_start)
+    return x, y, info
  
 #plot
 def plot_full_contour(x, y, info, savepath="engine_contour.png"):
