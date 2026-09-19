@@ -63,14 +63,8 @@ def chamber_geometry(Rt, Ru, contraction_ratio, L_star, Tx, Ty, conv_half_angle_
 
     At = np.pi * Rt**2
     V_total = L_star * At
-<<<<<<< Updated upstream
     Ac = np.pi * Rc**2
     L_c = (V_total - Vol_chamber) / Ac
-=======
-    Ac = np.pi *Rc**2
-    L_c = (V_total - Vol_chamber)/Ac
-    print(f'Chamber Radius  {Rc}')
->>>>>>> Stashed changes
     if L_c <= 0:
         raise ValueError("L_star is too small for the given geometry. Increase L_star or adjust other parameters.")
 
@@ -243,3 +237,35 @@ def export_dxf_analytic(info, x_chamber_start, conv_half_angle_deg, theta_n_deg,
     print(f"Saved DXF to {filepath}  (units label: {units}, $INSUNITS={doc.header['$INSUNITS']})")
     print("Entities: 1 LINE (chamber) + 3 ARC (converging, throat-up, throat-down) "
           "+ 1 SPLINE (bell) per wall side -- no sampled polyline.")
+
+card = """
+    fuel C3H8O-2propanol C 3 H 8 O 1    wt%=70.0
+    h,cal=-65133.     t(k)=298.15   rho=0.786
+    fuel water H 2.0 O 1.0  wt%=30.0
+    h,cal=-68308.  t(k)=298.15 rho,g/cc = 0.9998
+    """
+add_new_fuel('IPA70', card)
+
+def CEA_numbers(p_c,r_of,p_e,mdot):
+
+
+    rcea = CEA_Obj(oxName = 'LOX',fuelName = 'IPA70',cstar_units='m/s',pressure_units='Pa',temperature_units='K',sonic_velocity_units='m/s',specific_heat_units='kJ/kg-K')
+    eps = rcea.get_eps_at_PcOvPe(Pc=p_c,MR=r_of,PcOvPe=p_c/p_e)
+    print(f'Expansion Ratio {eps}')
+    t_c = rcea.get_Temperatures(Pc=p_c, MR=r_of,eps=eps)[0]
+    print(f'Chamber Temp {t_c} K')
+    Cp = rcea.get_Chamber_Cp(Pc=p_c, MR=r_of,eps=eps)
+    print(f'Specific Heat Chamber {Cp}')
+    gamma = rcea.get_Chamber_MolWt_gamma(Pc=p_c, MR=r_of,eps=eps)[1]
+    gamma2 = rcea.get_Throat_MolWt_gamma(Pc=p_c, MR=r_of,eps=eps)[1]
+    MW, gamma3 = rcea.get_exit_MolWt_gamma(Pc=p_c, MR=r_of,eps=eps)
+    print(f"gamma throat {gamma2}")
+    ISP = rcea.get_Isp(Pc=p_c, MR=r_of,eps=eps)
+    print(f'ISP normalized {ISP}')
+    ISPU = ISP*9.81
+    print(f'ISP unnormalized {ISPU}')
+    M_e = rcea.get_MachNumber(Pc=p_c,MR=r_of,eps=eps)
+    print(f'Exit Mach {M_e}')
+    Thrust = ISPU*mdot
+
+    return([eps,t_c,Cp,gamma,gamma2,gamma3,ISPU,ISP,M_e,Thrust])
