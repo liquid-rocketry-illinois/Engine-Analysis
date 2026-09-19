@@ -3,6 +3,8 @@ import numpy as np
 import matplotlib.pyplot as plt
 import ezdxf
 import csv
+from rocketcea.cea_obj import add_new_fuel
+from rocketcea.cea_obj_w_units import CEA_Obj
  
 ###Functions
  
@@ -61,8 +63,14 @@ def chamber_geometry(Rt, Ru, contraction_ratio, L_star, Tx, Ty, conv_half_angle_
 
     At = np.pi * Rt**2
     V_total = L_star * At
+<<<<<<< Updated upstream
     Ac = np.pi * Rc**2
     L_c = (V_total - Vol_chamber) / Ac
+=======
+    Ac = np.pi *Rc**2
+    L_c = (V_total - Vol_chamber)/Ac
+    print(f'Chamber Radius  {Rc}')
+>>>>>>> Stashed changes
     if L_c <= 0:
         raise ValueError("L_star is too small for the given geometry. Increase L_star or adjust other parameters.")
 
@@ -171,6 +179,7 @@ def export_csv(x, y, filepath="engine_contour.csv", dx=None, n_points=500):
  
 #DXF export
 def export_dxf_analytic(info, x_chamber_start, conv_half_angle_deg, theta_n_deg,filepath="engine_contour.dxf", mirror=True, units="m"):
+
     Rc, x1, R_conv = info["Rc"], info["x1"], info["R_conv"]
     Rt, Ru, Rd = info["Rt"], info["Ru"], info["Rd"]
     N, Q, E = info["N"], info["Q"], info["E"]
