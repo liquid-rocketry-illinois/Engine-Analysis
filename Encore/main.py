@@ -7,7 +7,7 @@ psi_to_pa = 6894.76
 ##Sizing Params
 from Enginecontourfunc import *
 m_dot = 2 #kg/s
-ofratio = 1.2
+ofratio = 1
 exit_pressure = 101325 #Pa = 1atm
 chamber_pressure = 3203993 #Pa = 464 psia
 
@@ -20,7 +20,6 @@ c_star = 1915
 
 ##Regen Geo Params
 n_channels=60
-# c_star=1900 -- this is already calcuated with c_star func. We cna use CEA FIX THIS
 t_BW= 0.0625 * 0.0254 #~1.5mm thick wall
 contour_file_name="engine_contour.csv"
 fin_width=0.5/1000 #m 
@@ -46,46 +45,19 @@ tol_pct = 10E-7 #tol
 g0 = 9.8 #m/s
 
 ##Calc Contour
-# from Enginecontourfunc import c_star_func
-# c_star = c_star_func(gamma, R_spec, chamber_temp)
-
-from Enginecontourfunc import throat_goat
 area_throat, Rt = throat_goat(m_dot, c_star,chamber_pressure)
 
-from Enginecontourfunc import full_engine_contour
 x,y,info = full_engine_contour(Rt, eps, theta_n_deg,theta_e_deg, contraction_ratio, L_star, conv_half_angle_deg, length_pct, cone_half_angle_deg, Ru_over_Rt, Rd_over_Rt, stations_bell, station_throat_up, stations_throat_down)
 
 #Plot
-from Enginecontourfunc import plot_full_contour
 fig = plot_full_contour(x, y, info)
 plt.show()
 
 #csv 
-from Enginecontourfunc import export_csv
 export_csv(x, y, filepath="engine_contour.csv")
 
 #DXF
-from Enginecontourfunc import export_dxf_analytic
 export_dxf_analytic(info, info["x_chamber_start"], conv_half_angle_deg, theta_n_deg, mirror=False, units="m")
-
-#Check Nozzle Properties
-print("CHOKED?")
-from Enginecontourcheck import critical_pressure_ratio
-crit_rt = critical_pressure_ratio(gamma)
-print(f"Critical Pressure Ratio: {crit_rt:.3f}")
-
-from Enginecontourcheck import is_it_choked
-is_it_choked(gamma, chamber_pressure, exit_pressure)
-
-#Massflow Check
-print("MASSFLOWS MATCH?")
-from Enginecontourcheck import choked_mdot
-mdot_choked_form = choked_mdot(gamma,R_spec, chamber_pressure, area_throat, chamber_temp, m_dot, tol_pct)
-
-#Engine Performence
-from Enginecontourcheck import thrust_isp
-isentropic_thurst,isentropic_isp = thrust_isp(gamma, exit_mach, exit_pressure, chamber_temp, R_spec, chamber_pressure, m_dot, g0, eps*area_throat)
-print(f"Engine Thrust: {isentropic_thurst}N and ISP: {isentropic_isp} s")
 
 ###Heat Transfer Stuff Here
 from EncoreHeatTransfer import Engine, run_engine
