@@ -3,6 +3,8 @@ import numpy as np
 import matplotlib.pyplot as plt
 import ezdxf
 import csv
+from rocketcea.cea_obj import add_new_fuel
+from rocketcea.cea_obj_w_units import CEA_Obj
  
 ###Functions
  
@@ -39,21 +41,37 @@ def conv_arc(Rc, Tx, Ty, conv_half_angle_deg, stations):
     return x,y,dict(R=R,x1=x1)
  
 ##Chmaber plus arc geometry
-def chamber_geometry(Rt, contraction_ratio, L_star, Tx, Ty, conv_half_angle_deg, stations):
+def chamber_geometry(Rt, Ru, contraction_ratio, L_star, Tx, Ty, conv_half_angle_deg, stations):
     Rc = Rt * np.sqrt(contraction_ratio)
-    x_arx, y_arc, arc_info = conv_arc(Rc, Tx, Ty, conv_half_angle_deg, stations)
+    x_arc, y_arc, arc_info = conv_arc(Rc, Tx, Ty, conv_half_angle_deg, stations)
     x1 = arc_info['x1']
     trapz = getattr(np, "trapezoid", None) or np.trapz
-    Vol_chamber = trapz(np.pi * y_arc**2, x_arx)
-    Vol_chamber = abs(Vol_chamber)
+
+    # Converging fillet volume (cylinder -> Tx,Ty)
+    Vol_conv = abs(trapz(np.pi * y_arc**2, x_arc))
+
+    # Throat-entrance fillet volume (Tx,Ty -> throat at x=0, Rt) -- previously missing
+    conv_half_angle_rad = np.radians(conv_half_angle_deg)
+    ang_start = -(np.pi/2 + conv_half_angle_rad)
+    ang_end = -np.pi/2
+    ang_up = np.linspace(ang_start, ang_end, stations)
+    x_up = Ru * np.cos(ang_up)
+    y_up = Ru * np.sin(ang_up) + Ru + Rt
+    Vol_throat_up = abs(trapz(np.pi * y_up**2, x_up))
+
+    Vol_chamber = Vol_conv + Vol_throat_up
+
     At = np.pi * Rt**2
     V_total = L_star * At
-    Ac = np.pi *Rc**2
-    L_c = (V_total - Vol_chamber)/Ac
+    Ac = np.pi * Rc**2
+    L_c = (V_total - Vol_chamber) / Ac
     if L_c <= 0:
         raise ValueError("L_star is too small for the given geometry. Increase L_star or adjust other parameters.")
-    return dict(Rc = Rc, L_c = L_c, x_arc = x_arx, y_arc = y_arc, x1 = x1, R_conv = arc_info['R'], Vol_chamber = Vol_chamber, V_total = V_total)
- 
+
+    return dict(Rc=Rc, L_c=L_c, x_arc=x_arc, y_arc=y_arc, x1=x1,
+                R_conv=arc_info['R'], Vol_chamber=Vol_chamber,
+                Vol_conv=Vol_conv, Vol_throat_up=Vol_throat_up, V_total=V_total)
+
 ##Bell
 def rao_bell(Rt, eps, theta_n_deg, theta_e_deg, length_pct, Ru_over_Rt, Rd_over_Rt, conv_half_angle_deg, cone_half_angle_deg, station_throat_up, stations_throat_down, stations_bell):
     theta_n = np.radians(theta_n_deg)
@@ -93,19 +111,20 @@ def rao_bell(Rt, eps, theta_n_deg, theta_e_deg, length_pct, Ru_over_Rt, Rd_over_
     return x, y, info
  
 ##Engine Contour
-def full_engine_contour(Rt, eps, theta_n_deg,theta_e_deg, contraction_ratio, L_star, conv_half_angle_deg, length_pct, cone_half_angle_deg, Ru_over_Rt, Rd_over_Rt, stations_bell, station_throat_up, stations_throat_down):
+def full_engine_contour(Rt, eps, theta_n_deg, theta_e_deg, contraction_ratio, L_star, conv_half_angle_deg, length_pct, cone_half_angle_deg, Ru_over_Rt, Rd_over_Rt, stations_bell, station_throat_up, stations_throat_down):
     x_bell_part, y_bell_part, bell_info = rao_bell(Rt, eps, theta_n_deg, theta_e_deg, length_pct, Ru_over_Rt, Rd_over_Rt, conv_half_angle_deg, cone_half_angle_deg, station_throat_up, stations_throat_down, stations_bell)
     Tx, Ty = bell_info["T"]
-    chamber = chamber_geometry(Rt, contraction_ratio, L_star, Tx, Ty, conv_half_angle_deg, stations_bell)
+    Ru = bell_info["Ru"]
+    chamber = chamber_geometry(Rt, Ru, contraction_ratio, L_star, Tx, Ty, conv_half_angle_deg, stations_throat_down)
     Rc, L_c = chamber["Rc"], chamber["L_c"]
     x_arc, y_arc, x1 = chamber["x_arc"], chamber["y_arc"], chamber["x1"]
-    x_chamber_start = x1-L_c
+    x_chamber_start = x1 - L_c
     x_chamber = np.linspace(x_chamber_start, x1, stations_throat_down)
     y_chamber = np.full_like(x_chamber, Rc)
     x = np.concatenate([x_chamber, x_arc[1:], x_bell_part])
     y = np.concatenate([y_chamber, y_arc[1:], y_bell_part])
-    info = dict(chamber, **bell_info, x_chamber_start=x_chamber_start, total_length= bell_info["E"][0]-x_chamber_start )
-    return x,y,info
+    info = dict(chamber, **bell_info, x_chamber_start=x_chamber_start, total_length=bell_info["E"][0] - x_chamber_start)
+    return x, y, info
  
 #plot
 def plot_full_contour(x, y, info, savepath="engine_contour.png"):
@@ -154,6 +173,7 @@ def export_csv(x, y, filepath="engine_contour.csv", dx=None, n_points=500):
  
 #DXF export
 def export_dxf_analytic(info, x_chamber_start, conv_half_angle_deg, theta_n_deg,filepath="engine_contour.dxf", mirror=True, units="m"):
+
     Rc, x1, R_conv = info["Rc"], info["x1"], info["R_conv"]
     Rt, Ru, Rd = info["Rt"], info["Ru"], info["Rd"]
     N, Q, E = info["N"], info["Q"], info["E"]
@@ -217,3 +237,38 @@ def export_dxf_analytic(info, x_chamber_start, conv_half_angle_deg, theta_n_deg,
     print(f"Saved DXF to {filepath}  (units label: {units}, $INSUNITS={doc.header['$INSUNITS']})")
     print("Entities: 1 LINE (chamber) + 3 ARC (converging, throat-up, throat-down) "
           "+ 1 SPLINE (bell) per wall side -- no sampled polyline.")
+
+card = """
+    fuel C3H8O-2propanol C 3 H 8 O 1    wt%=70.0
+    h,cal=-65133.     t(k)=298.15   rho=0.786
+    fuel water H 2.0 O 1.0  wt%=30.0
+    h,cal=-68308.  t(k)=298.15 rho,g/cc = 0.9998
+    """
+add_new_fuel('IPA70', card)
+
+def CEA_numbers(p_c,r_of,p_e,mdot):
+
+
+    rcea = CEA_Obj(oxName = 'LOX',fuelName = 'IPA70',cstar_units='m/s',pressure_units='Pa',temperature_units='K',sonic_velocity_units='m/s',specific_heat_units='kJ/kg-K')
+    eps = rcea.get_eps_at_PcOvPe(Pc=p_c,MR=r_of,PcOvPe=p_c/p_e)
+    print(f'Expansion Ratio {eps}')
+    t_c = rcea.get_Temperatures(Pc=p_c, MR=r_of,eps=eps)[0]
+    print(f'Chamber Temp {t_c} K')
+    Cp = rcea.get_Chamber_Cp(Pc=p_c, MR=r_of,eps=eps)
+    print(f'Specific Heat Chamber {Cp}')
+    gamma = rcea.get_Chamber_MolWt_gamma(Pc=p_c, MR=r_of,eps=eps)[1]
+    gamma2 = rcea.get_Throat_MolWt_gamma(Pc=p_c, MR=r_of,eps=eps)[1]
+    MW, gamma3 = rcea.get_exit_MolWt_gamma(Pc=p_c, MR=r_of,eps=eps)
+    print(f"gamma throat {gamma2}")
+    ISP = rcea.get_Isp(Pc=p_c, MR=r_of,eps=eps)
+    print(f'ISP normalized {ISP}')
+    ISPU = ISP*9.81
+    print(f'ISP unnormalized {ISPU}')
+    M_e = rcea.get_MachNumber(Pc=p_c,MR=r_of,eps=eps)
+    print(f'Exit Mach {M_e}')
+    Thrust = ISPU*mdot
+    print(f'Thrust {Thrust} N')
+    cstar = rcea.get_Cstar(p_c, r_of)
+    print(f'Cstar {cstar}')
+
+    return([eps,t_c,Cp,gamma,gamma2,gamma3,ISPU,ISP,M_e,Thrust,cstar])

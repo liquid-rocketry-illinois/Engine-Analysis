@@ -5,13 +5,15 @@ import matplotlib.pyplot as plt
 psi_to_pa = 6894.76
 
 ##Sizing Params
+from Enginecontourfunc import *
 m_dot = 2 #kg/s
-chamber_pressure = 464.7 * psi_to_pa #Pa
-chamber_temp = 3595 #K
-eps = 6 #expasion Ratio CEA
-exit_mach = 2.715 #exit mach CEA
-gamma = 1.1288
-cp = 8.37*1000 #J/kg K 
+ofratio = 1.2
+exit_pressure = 101325 #Pa = 1atm
+chamber_pressure = 3203993 #Pa = 464 psia
+
+CEA = CEA_numbers(chamber_pressure,ofratio,exit_pressure,m_dot)
+[eps,chamber_temp,cp,gamma,gamma2,gamma3,ISPU,ISP,exit_mach,Thrust,c_star] = CEA
+
 R_spec = (cp*(gamma-1))/gamma #J/kg K
 L_star = 1.2 #m
 exit_pressure = 14.7 * psi_to_pa #pa
@@ -32,7 +34,7 @@ T_inf_0=300 #K
 theta_n_deg = 27 #deg from rao tables
 theta_e_deg = 11 #from Rao tables
 contraction_ratio = 7 #free design choice, how stubby you want this bitch
-conv_half_angle_deg = 30 #deg, wall angle between the start of thraot and entry arc
+conv_half_angle_deg = 45 #deg, wall angle between the start of thraot and entry arc
 length_pct = 0.8 #current agreed upon values
 cone_half_angle_deg = 15 #deg
 Ru_over_Rt = 1.5 #how gently the converign section blends to throat
