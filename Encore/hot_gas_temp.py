@@ -90,23 +90,28 @@ def calculate_parameters(A, x, p0, T0, gamma, R):
         results.append((xi, Ai, ar, Mi, pi, Ti))
     return M, A_star, mdot, results
 
+def calculate_power(m_dot, cp, Te, M, gamma, R):
+    dT = Te - 295
+    P = m_dot*(cp*(dT) + (M**2)*gamma*R*Te/2)
+    return P
+
 if __name__ == "__main__":
     # geometry comes from the drawn contour, not a hand-typed table
     here = os.path.dirname(os.path.abspath(__file__))
-    path = sys.argv[1] if len(sys.argv) > 1 else os.path.join(here, "rocket_contour_constant_dx.csv")
+    path = sys.argv[1] if len(sys.argv) > 1 else os.path.join(here, "engine_contour.csv")
     geo = parse_contour(path)
     x, A = geo["x"], geo["A"]
 
     p0, T0 = 3.0e6, 3200      # Pa, K
     gamma, R = 1.22, 320      # -, J/kg-K
+    cp = 8370
 
-    Ms, A_star, mdot, res = calculate_parameters(A, x, p0, T0, gamma, R)
+    Mach, A_star, mdot, res = calculate_parameters(A, x, p0, T0, gamma, R)
+    print(res[-1][5])
+    P = calculate_power(mdot, cp, res[-1][5], Mach[-1], gamma, R)
 
-    print(f"mdot = {mdot:.4f} kg/s     A* = {A_star*1e4:.4f} cm^2\n")
     print(f"{'x [m]':>8}{'A [cm^2]':>11}{'A/A*':>9}{'M':>9}{'p [kPa]':>11}{'T [K]':>9}")
     for xi, Ai, ar, Mi, pi, Ti in res:
         print(f"{xi:8.3f}{Ai*1e4:11.3f}{ar:9.4f}{Mi:9.4f}{pi/1e3:11.1f}{Ti:9.1f}")
-
-
-    print("OOGABOOGA")
-    print([r[5] for r in res])
+    print(f"Total Power = {P/1000000:.4f} MW")
+    print(f"mdot = {mdot:.4f} kg/s     A* = {A_star*1e4:.4f} cm^2\n")

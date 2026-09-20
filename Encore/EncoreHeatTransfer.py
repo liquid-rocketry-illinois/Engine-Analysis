@@ -16,10 +16,10 @@ INPUTS
         n_channels: number of regen channels in an axial cross-section
         c_star: characteristic velocity of the propellant combination
         t_BW: thickness of the bottom wall [mm]
-        P0: stagnation pressure [psia]
+        P0: stagnation pressure [Pa]
         T0: stagnation temperature [K]
         contour_file_name: the name of the csv file containing the contour of the engine
-        min_fin_width: the minimum fin width - should be found from DFM for 3D printing [mm]
+        fin_width: the minimum fin width - should be found from DFM for 3D printing [mm]
         h_c: channel height [mm]
         gamma: ratio of specific heats
         R: specific gas constant [J/kg-K]
@@ -43,20 +43,20 @@ rho_fluid = 785 # kg / m3 (const.)
  
 class Engine:
     def __init__(self, n_channels, c_star, t_BW, P0, T0, contour_file_name,
-                 min_fin_width, h_c, gamma, R, M, T_inf_0, OF):
+                 fin_width, h_c, gamma, R, M, T_inf_0, OF):
         self.n_channels = n_channels            # number of channels
         self.c_star = c_star
         self.t_BW = t_BW                        # mm - bottom wall thickness
-        self.P0 = P0                            # psia - chamber/stagnation pressure
+        self.P0 = P0                            # Pa - chamber/stagnation pressure
         self.T0 = T0                            # K - chamber/stagnation temperature
         self.contour_file_name = contour_file_name
-        self.min_fin_width = min_fin_width      # mm - minimum fin width per DFM or structural requirements
+        self.fin_width = fin_width      # mm - minimum fin width per DFM or structural requirements
         self.h_c = h_c                          # mm - channel height (AKA b)
         self.gamma = gamma
         self.R = R                              # J/kg K - specific gas constant for our molecular weights
         self.M = M                              # Mass fractions of: CO, CO2, H20, O, OH, O2, in that order
         self.T_inf_0 = T_inf_0                  # K - initial temperature of the coolant fluid
-        self.OF = OF                            # OF - ox to fuel ratio - make sure it is up to date with the CEA
+        self.OF = OF                            # OF - ox to fuel ratio by mass - make sure it is up to date with the CEA
  
 ##Claude CSV overlay
 def overlay_contour_on_axes(axes, x, A):
@@ -113,13 +113,11 @@ def run_graphs(T1, T2, T3, T_inf, x,A=None):
     fig.tight_layout()
     plt.show()
  
-def run_section(A, Dt, Rc_throat, a, b, fin_width, t_BW, R, gamma, Y_gas, P0, T0, T1, T_inf, Mach, mdot, c_star, dx):
+def run_section(A, Dt, Rc_throat, a, b, fin_width, t_BW, R, gamma, M, P0, T0, T1, T_inf, Mach, mdot, c_star, dx, L, n_channels):
     #define gas constant per station
-    mu_gas = calculate_mu_gas(Y_gas, T1, P0 * 6894.76)
-    k_gas = calculate_k_gas(Y_gas, T1, P0 * 6894.76)
-    cp_gas = calculate_cp_gas(Y_gas, T1, P0 * 6894.76)
- 
-    P0 = P0*6894.76             #psia to Pa 
+    mu_gas = calculate_mu_gas(M, T1, P0)
+    k_gas = calculate_k_gas(M, T1, P0)
+    cp_gas = calculate_cp_gas(M, T1, P0)
  
     #Define residual tolerance for T2 for iteration
     residual_tol = 1e-3
@@ -130,12 +128,14 @@ def run_section(A, Dt, Rc_throat, a, b, fin_width, t_BW, R, gamma, Y_gas, P0, T0
     rt = Dt/2
     At = np.pi*rt**2
  
-    u_fluid = calc_velocity(mdot, rho_fluid, a, b) #Fluid velocity in the channel
+    u_fluid = calc_velocity(mdot, rho_fluid, a, b) #Fluid velocity in the channel m/s
  
     Pr = pran(cp_gas, mu_gas, k_gas) #Gas Prandtl number
  
-    h2 = hCoolantG(viscosity_fluid,k_f,cp_fluid,rho_fluid,u_fluid,a,b) #Heat transfer coefficient from the base wall into the coolant
- 
+    h2 = hCoolant(viscosity_fluid,k_f,cp_fluid,rho_fluid,u_fluid,a,b,L) #Heat transfer coefficient from the base wall into the coolant
+
+    #print(2)
+    
     #Defining variables so they're in scope for after the loop
     T2_guess_prev = 0
     T3_guess_prev = 0
@@ -155,7 +155,7 @@ def run_section(A, Dt, Rc_throat, a, b, fin_width, t_BW, R, gamma, Y_gas, P0, T0
         h1 = h_bartz(T2_guess, T0, gamma, Mach, Dt, mu_gas, cp_gas, Pr, P0, c_star, Rc_throat, At, A)
  
         Rconv_1 = RthConv(h1, a+fin_width, dx)
-        R_bw = RthBW(kc, d, t_BW, dx)
+        R_bw = RthBW(kc, d,a, t_BW, dx, n_channels, fin_width)
         R_fin = RthFin(h2,kc,b,fin_width,dx)
         Rconv_2 = RthConv(h2, a, dx)
         R_tot = Rconv_1 + R_bw + 1/((1/R_fin)+(1/Rconv_2))
@@ -163,18 +163,15 @@ def run_section(A, Dt, Rc_throat, a, b, fin_width, t_BW, R, gamma, Y_gas, P0, T0
         Q = (T_inf - T1)/R_tot #This is the heat flux
         T2_guess = Q*Rconv_1 + T1
         T3_guess = Q*R_bw + T2_guess
- 
+
     T2 = T2_guess
     T3 = T3_guess
  
-    m = rho_fluid * a * b * dx
-    t = dx/u_fluid
     R_fluid = (R_fin * Rconv_2) / (R_fin + Rconv_2) #Total thermal resistance from base and fin to fluid
     Q_fluid = (T3 - T_inf)/R_fluid #Heat rate into the fluid
-    A_fluid = dx*(a+2*b)
     T_inf_next = T_inf + (Q_fluid) / (mdot * cp_fluid) # ALECS VERSION
- 
-    return T2, T3, T_inf_next
+    #print(Q_fluid, Q, T_inf_next - T_inf)
+    return T2, T3, T_inf_next, Q_fluid
  
  
 def run_engine(engine):
@@ -184,24 +181,38 @@ def run_engine(engine):
     chamber_geo = parse_contour(path)
     x, A = chamber_geo["x"], chamber_geo["A"]
     dx = x[1]-x[0]
- 
-    M, A_star, mdot, res = calculate_parameters(A, x, engine.P0*6894.76, engine.T0, engine.gamma, engine.R)
- 
+
+    print("csv parsed")
+
+    Mach, A_star, mdot, res = calculate_parameters(A, x, engine.P0, engine.T0, engine.gamma, engine.R)
+
+    print("Parameters calculated")
+    
     OF = engine.OF
     mdot_f = mdot / (OF + 1)
     mdot_f_c = mdot_f / engine.n_channels
  
-    a, w_fin, P_fin, Ac_fin = calculate_geometry(A, x, engine.n_channels, engine.t_BW, engine.min_fin_width)
+    a, P_fin, Ac_fin = calculate_geometry(A, x, engine.n_channels, engine.t_BW, engine.fin_width)
+
+    print(a, engine.h_c)
+
+    print("Geometry calculated")
  
     T1 = [r[5] for r in res]
     T2 = np.ones(len(x)) * engine.T0
     T3 = np.ones(len(x)) * engine.T0
     T_inf = np.ones(len(x)) * engine.T_inf_0
+
+    print("Running sections")
+    L = 0 #m Current length along the engine contour - used for Hauser correlation
+    Q_fluid = 0
+    Q_fluid_total = 0
+
     for i in range(len(x)):
-        T2[-1-i], T3[-1-i], Tinf_next = run_section(A[-1 - i], chamber_geo["D_t"], chamber_geo["Rc_throat_up"], a[-1-i], engine.h_c, w_fin[-1-i], engine.t_BW, engine.R, engine.gamma, engine.M, engine.P0, engine.T0, T1[-1-i], T_inf[-1-i], M[-1-i], mdot_f_c, engine.c_star, dx)
+        L += dx
+        T2[-1-i], T3[-1-i], Tinf_next, Q_fluid = run_section(A[-1 - i], chamber_geo["D_t"], chamber_geo["Rc_throat_up"], a[-1-i], engine.h_c, engine.fin_width, engine.t_BW, engine.R, engine.gamma, engine.M, engine.P0, engine.T0, T1[-1-i], T_inf[-1-i], Mach[-1-i], mdot_f_c, engine.c_star, dx, L, engine.n_channels)
         if i < len(x)-1:
             T_inf[-2-i] = Tinf_next
- 
+        Q_fluid_total += Q_fluid
+    print(f"Power to Fluid = {engine.n_channels*Q_fluid_total/1000000:.4f} MW")
     run_graphs(T1, T2, T3, T_inf, x,A)
- 
-

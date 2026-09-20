@@ -1,40 +1,6 @@
 import numpy as np
 
-def hCoolantDB(mu,kf,cp,rho,v,a,b):
-
-    #Assuming 0.6 < Pr < 160   ()
-    #Re Dh > 10000  (Turbulent)
-    # L/D >10  (pipe is long and out of turbulent startup)
-
-    #mu = dynamic viscosity of fluid
-    #kf = thermal conductivity of fluid
-    #cp = specific heat const pressure of fluid
-    #rho = fluid density
-    #v = fluid velocity
-    #a,b = width and height of channel
-
-    Pr = cp * mu/kf
-    A = a*b  #cross sectional area
-    P = 2*(a+b)
-    Dh = 4 * A/P
-    Re = rho * v * Dh / mu
-
-    print(f"Re values: Dh: {Dh}, and v: {v}, and mu:{mu}, and Re: {Re}")
-
-    if 0.6 > Pr > 160:
-        raise ValueError("Prandtl number out of range, use different correlation")
-    if  Re < 10000:
-        raise ValueError(f"Reynolds number of {Re} is out of range, use different correlation")
-    
-    Nu = 0.023* Re**0.8 * Pr**0.4
-
-    h = Nu * kf/Dh
-
-    return(h)
-
 def RthFin(h,kf,L,finw,dx):
-
-    # fucked up
 
     #Assuming fin with insulated tip 
 
@@ -46,25 +12,27 @@ def RthFin(h,kf,L,finw,dx):
 
     A = finw*dx
     P = 2*(finw+dx)
-    m = (h*P/(kf*A))**0.5
-
+    m = np.sqrt((h*P/(kf * A)))
 
     return( 1/(np.tanh(m*L) * (h*P*kf*A)**0.5) )
 
-def RthBW(kc,d,tBW,dx): # FIX ME 
+def RthBW(kc,d,a,tBW,dx,n_channels, fin_width):
 
     #Thermal resistance of a cylinder - cond 
 
     #kc = thermal conductivity of chamber
     #d = chamber diameter
     #tBW = thickness of boundary wall
-
+    """
     r1 = d/2
     r2 = r1+tBW
-    num = np.abs(np.log(r2/r1))
+    num = np.log(r2/r1)
     denom = 2*np.pi*dx*kc
 
-    return(num/denom)
+    return(num*n_channels/(denom))
+    """    
+    RthBW = tBW/(kc * (a + fin_width) * dx)
+    return RthBW
 
 def RthConv(h,wc,dx):
 
@@ -75,22 +43,10 @@ def RthConv(h,wc,dx):
     A = wc*dx
     return(1/(h*A))
 
-def calculate_k_gas(M, T):
-    #write a function here to calculate thermal conductivity of our gas with mass fractions given by M and temperature T
-
-    k = 0.3
-    return k
-
-def calculate_mu_gas(M, T):
-    #write a function here to calculate dynamic viscosity of our gas with mass fractions given by M and temperature T
-
-    mu = 1
-    return mu
-
 def calculate_kc(T2, T3):
     #write a function to calculate thermal conductivity of inconel 718 at avg of T2, T3
     T = (T2+T3)/2
-    k=0.2
+    k=11.4
     return k
 
 def pran(cp, mu, k): 
@@ -197,10 +153,8 @@ def update_press(P_i, f, rho, v, L, Dh):
 
     return P_o
 
-
-def hCoolantG(mu,kf,cp,rho,v,a,b):
-
-    #Gnielinski's simplified correlations
+def hCoolant(mu, kf, cp, rho, v, a, b, L):
+    #Variable correlation based on Reynolds and Prandtl numbers
 
     #mu = dynamic viscosity of fluid
     #kf = thermal conductivity of fluid
@@ -215,21 +169,27 @@ def hCoolantG(mu,kf,cp,rho,v,a,b):
     Dh = 4 * A/P
     Re = rho * v * Dh / mu
 
-    #print(f"Re values: Dh: {Dh}, and v: {v}, and mu:{mu}, and Re: {Re}")
+    if Re < 2300:
+        #Hausen correlation for laminar flow
+        Nu = 3.66 + (0.0668 * Re * Pr *(Dh/L))/(1 + 0.04 * (Re * Pr *(Dh/L))**(2/3))
 
-    if 0.6 <= Pr <= 1.5:
-        Nu = 0.0214*(Re**0.8-100)*Pr**0.4
-    if 1.5 <= Pr <= 500:
-        Nu = 0.012*(Re**0.87-280)*Pr**0.4
-    else:
-        raise ValueError(f"Pr number of {Pr} is out of range, use different correlation")
-    
-    if  Re < 3000:
-        #raise ValueError(f"Reynolds number of {Re} is out of range, use different correlation")
-        print("REYNOLDS NUMBER IS NOT IN THE RANGE OF THIS CORRELATION - FIX ME!!")
-    
+    elif Re > 10000:
+        #Dittus-Boelter correlation for turbulent flow
+        if 0.6 <= Pr <= 160:
+            Nu = 0.023* Re**0.8 * Pr**0.4
+        else:
+            raise ValueError(f"Pr number of {Pr} is out of range, use different correlation")
+
+    elif Re > 3000:
+        #Gnielinski's simplified correlations
+        if 0.6 <= Pr <= 1.5:
+            Nu = 0.0214*(Re**0.8-100)*Pr**0.4
+        if 1.5 <= Pr <= 500:
+            Nu = 0.012*(Re**0.87-280)*Pr**0.4
+        else:
+            raise ValueError(f"Pr number of {Pr} is out of range, use different correlation")
+
 
     h = Nu * kf/Dh
 
     return(h)
-

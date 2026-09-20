@@ -16,16 +16,17 @@ R_spec = (cp*(gamma-1))/gamma #J/kg K
 L_star = 1.2 #m
 exit_pressure = 14.7 * psi_to_pa #pa
 c_star = 1915
+OF = 1.2 #Oxidizer to Fuel ratio by mass
 
 ##Regen Geo Params
-n_channels=50
+n_channels=60
 # c_star=1900 -- this is already calcuated with c_star func. We cna use CEA FIX THIS
-t_BW= 0.0625 * 0.0254
+t_BW= 0.0625 * 0.0254 #~1.5mm thick wall
 contour_file_name="engine_contour.csv"
-min_fin_width=1/1000
-h_c = 0.375 * 0.0254
+fin_width=0.5/1000 #m 
+h_c = 0.375 * 0.0254 #m ~9.5mm
 M= [0.05, 0.36, 0.29, 0.01, 0.05, 0.24]
-T_inf_0=300
+T_inf_0=300 #K
 
 ##Design Inputs
 theta_n_deg = 27 #deg from rao tables
@@ -97,14 +98,13 @@ Encore = Engine(
     P0=chamber_pressure,
     T0=chamber_temp,
     contour_file_name="engine_contour.csv",
-    min_fin_width=min_fin_width,
+    fin_width=fin_width,
     h_c=h_c,
     gamma=gamma,
     R=R_spec,
     M=M,
-    T_inf_0=T_inf_0
+    T_inf_0=T_inf_0,
+    OF=OF
 )
  
 run_engine(Encore)
-
-
