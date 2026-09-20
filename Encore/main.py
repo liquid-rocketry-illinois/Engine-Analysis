@@ -16,9 +16,7 @@ CEA = CEA_numbers(chamber_pressure,ofratio,exit_pressure,m_dot)
 
 R_spec = (cp*(gamma-1))/gamma #J/kg K
 L_star = 1.2 #m
-exit_pressure = 14.7 * psi_to_pa #pa
 c_star = 1915
-OF = 1.2 #Oxidizer to Fuel ratio by mass
 
 ##Regen Geo Params
 n_channels=60
@@ -106,7 +104,7 @@ Encore = Engine(
     R=R_spec,
     M=M,
     T_inf_0=T_inf_0,
-    OF=OF
+    OF=ofratio
 )
  
 run_engine(Encore)

@@ -2,7 +2,7 @@ import numpy as np
 import os
 import sys
 from contour_parser import parse_contour
-from hot_gas_temp import calculate_parameters
+from hot_gas_temp import calculate_parameters, calculate_power
 from geometric_functions import calculate_geometry
 import matplotlib.pyplot as plt
 from HeatTransferFunct import *
@@ -133,9 +133,10 @@ def run_section(A, Dt, Rc_throat, a, b, fin_width, t_BW, R, gamma, M, P0, T0, T1
     Pr = pran(cp_gas, mu_gas, k_gas) #Gas Prandtl number
  
     h2 = hCoolant(viscosity_fluid,k_f,cp_fluid,rho_fluid,u_fluid,a,b,L) #Heat transfer coefficient from the base wall into the coolant
+    P = 0
+    if (L <= dx):
+        P = calculate_power(mdot, cp_gas, T1, Mach, gamma, R) #W calculating the power (kinetic + thermal) passing through the section
 
-    #print(2)
-    
     #Defining variables so they're in scope for after the loop
     T2_guess_prev = 0
     T3_guess_prev = 0
@@ -170,8 +171,9 @@ def run_section(A, Dt, Rc_throat, a, b, fin_width, t_BW, R, gamma, M, P0, T0, T1
     R_fluid = (R_fin * Rconv_2) / (R_fin + Rconv_2) #Total thermal resistance from base and fin to fluid
     Q_fluid = (T3 - T_inf)/R_fluid #Heat rate into the fluid
     T_inf_next = T_inf + (Q_fluid) / (mdot * cp_fluid) # ALECS VERSION
-    #print(Q_fluid, Q, T_inf_next - T_inf)
-    return T2, T3, T_inf_next, Q_fluid
+    #print(T1, T2, T3, T_inf, T_inf_next)
+
+    return T2, T3, T_inf_next, Q_fluid, P
  
  
 def run_engine(engine):
@@ -182,37 +184,36 @@ def run_engine(engine):
     x, A = chamber_geo["x"], chamber_geo["A"]
     dx = x[1]-x[0]
 
-    print("csv parsed")
-
-    Mach, A_star, mdot, res = calculate_parameters(A, x, engine.P0, engine.T0, engine.gamma, engine.R)
-
-    print("Parameters calculated")
+    Mach, A_star, mdot, res = calculate_parameters(A, x, engine.P0, engine.T0, engine.gamma, engine.R)    
     
     OF = engine.OF
     mdot_f = mdot / (OF + 1)
     mdot_f_c = mdot_f / engine.n_channels
  
     a, P_fin, Ac_fin = calculate_geometry(A, x, engine.n_channels, engine.t_BW, engine.fin_width)
-
-    print(a, engine.h_c)
-
-    print("Geometry calculated")
  
     T1 = [r[5] for r in res]
     T2 = np.ones(len(x)) * engine.T0
     T3 = np.ones(len(x)) * engine.T0
     T_inf = np.ones(len(x)) * engine.T_inf_0
 
-    print("Running sections")
     L = 0 #m Current length along the engine contour - used for Hauser correlation
     Q_fluid = 0
     Q_fluid_total = 0
+    output_power = 0
 
     for i in range(len(x)):
         L += dx
-        T2[-1-i], T3[-1-i], Tinf_next, Q_fluid = run_section(A[-1 - i], chamber_geo["D_t"], chamber_geo["Rc_throat_up"], a[-1-i], engine.h_c, engine.fin_width, engine.t_BW, engine.R, engine.gamma, engine.M, engine.P0, engine.T0, T1[-1-i], T_inf[-1-i], Mach[-1-i], mdot_f_c, engine.c_star, dx, L, engine.n_channels)
+        T2[-1-i], T3[-1-i], Tinf_next, Q_fluid, P = run_section(A[-1 - i], chamber_geo["D_t"], chamber_geo["Rc_throat_up"], a[-1-i], engine.h_c, engine.fin_width, engine.t_BW, engine.R, engine.gamma, engine.M, engine.P0, engine.T0, T1[-1-i], T_inf[-1-i], Mach[-1-i], mdot_f_c, engine.c_star, dx, L, engine.n_channels)
         if i < len(x)-1:
             T_inf[-2-i] = Tinf_next
         Q_fluid_total += Q_fluid
-    print(f"Power to Fluid = {engine.n_channels*Q_fluid_total/1000000:.4f} MW")
+        output_power += P
+    
+    fluid_power = engine.n_channels*Q_fluid_total
+
+    print(f"Power to Fluid =     {fluid_power/1000000:.4f} MW")
+    print(f"Total power =        {output_power/1000000:.4f} MW")
+    print(f"Pct power to fluid = {100*fluid_power/output_power:.4f} %")
+
     run_graphs(T1, T2, T3, T_inf, x,A)

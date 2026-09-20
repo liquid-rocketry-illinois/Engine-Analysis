@@ -88,6 +88,7 @@ def calculate_parameters(A, x, p0, T0, gamma, R):
         pi = p0 * (1 + 0.5 * (g - 1) * (Mi**2)) ** (-g / (g - 1))
         M.append(Mi)
         results.append((xi, Ai, ar, Mi, pi, Ti))
+    
     return M, A_star, mdot, results
 
 def calculate_power(m_dot, cp, Te, M, gamma, R):
@@ -107,7 +108,7 @@ if __name__ == "__main__":
     cp = 8370
 
     Mach, A_star, mdot, res = calculate_parameters(A, x, p0, T0, gamma, R)
-    print(res[-1][5])
+
     P = calculate_power(mdot, cp, res[-1][5], Mach[-1], gamma, R)
 
     print(f"{'x [m]':>8}{'A [cm^2]':>11}{'A/A*':>9}{'M':>9}{'p [kPa]':>11}{'T [K]':>9}")
