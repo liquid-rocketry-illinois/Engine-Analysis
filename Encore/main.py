@@ -9,7 +9,7 @@ from Enginecontourfunc import *
 m_dot = 2 #kg/s
 ofratio = 0.5
 exit_pressure = 101325 #Pa = 1atm
-chamber_pressure = 3203993 #Pa = 464 psia
+chamber_pressure = 464*psi_to_pa #Pa
 
 CEA = CEA_numbers(chamber_pressure,ofratio,exit_pressure,m_dot)
 [eps,chamber_temp,cp,gamma,gamma2,gamma3,ISPU,ISP,exit_mach,Thrust,c_star] = CEA
