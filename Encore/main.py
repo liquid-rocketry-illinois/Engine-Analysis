@@ -13,10 +13,9 @@ chamber_pressure = 3203993 #Pa = 464 psia
 
 CEA = CEA_numbers(chamber_pressure,ofratio,exit_pressure,m_dot)
 [eps,chamber_temp,cp,gamma,gamma2,gamma3,ISPU,ISP,exit_mach,Thrust,c_star] = CEA
-
-R_spec = (cp*(gamma-1))/gamma #J/kg K
+cp = cp*1000
+R_spec = (cp*(gamma-1))/gamma #j/kg K
 L_star = 1.2 #m
-c_star = 1915
 
 ##Regen Geo Params
 n_channels=60
