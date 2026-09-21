@@ -7,13 +7,13 @@ psi_to_pa = 6894.76
 ##Sizing Params
 from Enginecontourfunc import *
 m_dot = 2 #kg/s
-ofratio = 1
+ofratio = 0.5
 exit_pressure = 101325 #Pa = 1atm
 chamber_pressure = 3203993 #Pa = 464 psia
 
 CEA = CEA_numbers(chamber_pressure,ofratio,exit_pressure,m_dot)
 [eps,chamber_temp,cp,gamma,gamma2,gamma3,ISPU,ISP,exit_mach,Thrust,c_star] = CEA
-cp = cp*1000
+cp = cp*1000 #convert to J/kg K
 R_spec = (cp*(gamma-1))/gamma #j/kg K
 L_star = 1.2 #m
 
