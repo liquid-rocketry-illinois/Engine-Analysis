@@ -27,8 +27,8 @@ M= [0.05, 0.36, 0.29, 0.01, 0.05, 0.24]
 T_inf_0=300 #K
 
 ##Design Inputs
-theta_n_deg = 23 #deg from rao tables
-theta_e_deg = 13 #from Rao tables
+theta_n_deg = 27 #deg from rao tables
+theta_e_deg = 11 #from Rao tables
 contraction_ratio = 7 #free design choice, how stubby you want this bitch
 conv_half_angle_deg = 45 #deg, wall angle between the start of thraot and entry arc
 length_pct = 0.8 #current agreed upon values
