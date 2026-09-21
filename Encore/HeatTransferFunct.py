@@ -43,11 +43,36 @@ def RthConv(h,wc,dx):
     A = wc*dx
     return(1/(h*A))
 
-def calculate_kc(T2, T3):
+def calculate_kc(T_ref1, T_ref2):
     #write a function to calculate thermal conductivity of inconel 718 at avg of T2, T3
-    T = (T2+T3)/2
-    k=11.4
-    return k
+    # https://iopscience.iop.org/article/10.1088/1742-6596/1382/1/012175/pdf
+
+    T = (T_ref1+T_ref2)/2
+
+    Tlis = [298, 400, 500, 600, 700, 800, 1100, 1200, 1300, 1400]
+    klis = [9.94, 11.59, 13.24, 14.91, 16.61, 18.34, 22.72, 23.61, 24.47, 25.32]
+
+    TK_table = [[Tlis[i], klis[i]] for i in range(len(klis))]
+
+    # Below range
+    if T <= Tlis[0]:
+        print("Temp below k val range!")
+        return klis[0]
+
+    # Above range
+    if T >= Tlis[-1]:
+        print("Temp above k val range!")
+        return klis[-1]
+
+    # Linear interpolation
+    for i in range(len(TK_table) - 1):
+        T1, k1 = TK_table[i]
+        T2, k2 = TK_table[i + 1]
+
+        if T1 <= T <= T2:
+            return k1 + (k2 - k1) * (T - T1) / (T2 - T1)
+
+
 
 def pran(cp, mu, k): 
     """
