@@ -59,12 +59,12 @@ def calculate_kc(T_ref1, T_ref2):
 
     # Below range
     if T <= Tlis[0]:
-        print("Temp below k val range!")
+        #print("Temp below k val range!")
         return klis[0]
 
     # Above range
     if T >= Tlis[-1]:
-        print("Temp above k val range!")
+        #print("Temp above k val range!")
         return klis[-1]
 
     # Linear interpolation
