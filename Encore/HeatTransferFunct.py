@@ -9,9 +9,12 @@ def RthFin(h,kf,L,finw,dx):
     #L = height of fin
     #finw = width of fin
     #dx = depth of channel into page
+    #P = perimeter of fin
+
+    #NOTE: P used to be 2*(finw+dx). However, in the actual derivation for the thermal resistance of a fin, P originates in the convection term to split up the surface area exposed to convection into P along the length of the fin L. Since our fin is only exposed to the fluid on the dx side, this is a more correct definition of "perimeter"
 
     A = finw*dx
-    P = 2*(finw+dx)
+    P = 2*(dx)
     m = np.sqrt((h*P/(kf * A)))
 
     return( 1/(np.tanh(m*L) * (h*P*kf*A)**0.5) )
