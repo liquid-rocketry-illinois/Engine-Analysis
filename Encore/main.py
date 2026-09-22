@@ -1,13 +1,14 @@
 ###Running Script
 import matplotlib.pyplot as plt
+from Enginecontourfunc import *
+from contour_parser import *
 
 ##Useful english to SI conversions
 psi_to_pa = 6894.76
 
 ##Sizing Params
-from Enginecontourfunc import *
 m_dot = 2 #kg/s
-ofratio = 0.5
+ofratio = 0.8
 exit_pressure = 101325 #Pa = 1atm
 chamber_pressure = 464*psi_to_pa #Pa
 
@@ -18,13 +19,13 @@ R_spec = (cp*(gamma-1))/gamma #j/kg K
 L_star = 1.2 #m
 
 ##Regen Geo Params
-n_channels=60
+n_channels= 60
 t_BW= 0.0625 * 0.0254 #~1.5mm thick wall
 contour_file_name="engine_contour.csv"
 fin_width=0.5/1000 #m 
 h_c = 0.375 * 0.0254 #m ~9.5mm
 M= [0.05, 0.36, 0.29, 0.01, 0.05, 0.24]
-T_inf_0=300 #K
+T_inf_0= 300 #K
 
 ##Design Inputs
 theta_n_deg = 27 #deg from rao tables
@@ -79,3 +80,15 @@ Encore = Engine(
 )
  
 run_engine(Encore)
+
+##Crossection Plot
+ 
+chamber_geo = parse_contour("engine_contour.csv")
+
+plot_channel_cross_section(chamber_geo, Encore)            # defaults to the throat station
+plt.show()
+ 
+plot_channel_cross_section(chamber_geo, Encore, x_station=0.0)     # or slice at a specific x [m]
+plt.show()
+plot_channel_cross_section_unrolled(chamber_geo, Encore)           # flat, dimensioned strip view
+plt.show()
