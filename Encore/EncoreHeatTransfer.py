@@ -7,7 +7,7 @@ from geometric_functions import calculate_geometry
 import matplotlib.pyplot as plt
 from HeatTransferFunct import *
 from gasproperties import calculate_mu_gas, calculate_k_gas, calculate_cp_gas  # must come AFTER the star-import above, or it silently overwrites these with the old 2-arg stubs
- 
+
 """
 The purpose of this script is to analyze the heat transfer of our regeneratively cooled engine, Encore
  
@@ -36,14 +36,10 @@ The csv file is a CONSTANT DX file showing radius vs x as defined by the contour
  
 """
 #Global constants that we do not control (Checking if we can assume these as constant - Alec)
-cp_fluid = 2.68e3 # J / kg-K
-k_f = 0.13 # W / m K
-viscosity_fluid = 2.4e-3 # Pa s
-rho_fluid = 785 # kg / m3 (const.)
  
 class Engine:
     def __init__(self, n_channels, c_star, t_BW, P0, T0, contour_file_name,
-                 fin_width, h_c, gamma, R, M, T_inf_0, OF):
+                 fin_width, h_c, gamma, R, M, T_inf_0, OF, coolant):
         self.n_channels = n_channels            # number of channels
         self.c_star = c_star
         self.t_BW = t_BW                        # mm - bottom wall thickness
@@ -57,6 +53,7 @@ class Engine:
         self.M = M                              # Mass fractions of: CO, CO2, H20, O, OH, O2, in that order
         self.T_inf_0 = T_inf_0                  # K - initial temperature of the coolant fluid
         self.OF = OF                            # OF - ox to fuel ratio by mass - make sure it is up to date with the CEA
+        self.coolant = coolant                  # The coolant fluid that is run thru the channels (str) ex:"IPA"
  
 ##Claude CSV overlay
 def overlay_contour_on_axes(axes, x, A):
@@ -177,6 +174,10 @@ def run_section(A, Dt, Rc_throat, a, b, fin_width, t_BW, R, gamma, M, P0, T0, T1
  
  
 def run_engine(engine):
+    #Set global fluid props 
+    global cp_fluid, k_f, viscosity_fluid, rho_fluid
+    cp_fluid, k_f, viscosity_fluid, rho_fluid = get_fluid_props(engine.coolant)
+
     #Parsing the given contour and turning it into A(x)
     here = os.path.dirname(os.path.abspath(__file__))
     path = sys.argv[1] if len(sys.argv) > 1 else os.path.join(here, engine.contour_file_name)

@@ -8,7 +8,7 @@ psi_to_pa = 6894.76
 
 ##Sizing Params
 m_dot = 2 #kg/s
-ofratio = 0.8
+ofratio = 1.2
 exit_pressure = 101325 #Pa = 1atm
 chamber_pressure = 464*psi_to_pa #Pa
 
@@ -17,6 +17,9 @@ CEA = CEA_numbers(chamber_pressure,ofratio,exit_pressure,m_dot)
 cp = cp*1000 #convert to J/kg K
 R_spec = (cp*(gamma-1))/gamma #j/kg K
 L_star = 1.2 #m
+
+# Channel FLuid - only used in heat transfer calcs not chamber design. Mdot still controlled 
+coolant_fluid = "Water"
 
 ##Regen Geo Params
 n_channels= 60
@@ -76,7 +79,8 @@ Encore = Engine(
     R=R_spec,
     M=M,
     T_inf_0=T_inf_0,
-    OF=ofratio
+    OF=ofratio,
+    coolant = coolant_fluid
 )
  
 run_engine(Encore)
