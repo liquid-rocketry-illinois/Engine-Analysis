@@ -5,9 +5,11 @@ from contour_parser import *
 
 ##Useful english to SI conversions
 psi_to_pa = 6894.76
+units = "mm"
 
 ##Sizing Params
 m_dot = 2 #kg/s
+ofratio = 1.2
 ofratio = 1.0
 exit_pressure = 101325 #Pa = 1atm
 chamber_pressure = 464*psi_to_pa #Pa
@@ -88,7 +90,6 @@ Encore = Engine(
 run_engine(Encore)
 
 ##Crossection Plot
- 
 chamber_geo = parse_contour("engine_contour.csv")
 
 plot_channel_cross_section(chamber_geo, Encore)            # defaults to the throat station
