@@ -63,7 +63,7 @@ plt.show()
 export_csv(x, y, filepath="engine_contour.csv")
 
 #DXF
-export_dxf_analytic(info, info["x_chamber_start"], conv_half_angle_deg, theta_n_deg, mirror=False, units="m")
+export_dxf_analytic(info, info["x_chamber_start"], conv_half_angle_deg, theta_n_deg, mirror=False, units="mm")
 
 ###Heat Transfer Stuff Here
 from EncoreHeatTransfer import Engine, run_engine
@@ -94,7 +94,7 @@ chamber_geo = parse_contour("engine_contour.csv")
 
 plot_channel_cross_section(chamber_geo, Encore)            # defaults to the throat station
 plt.show()
- 
+
 plot_channel_cross_section(chamber_geo, Encore, x_station=0.0)     # or slice at a specific x [m]
 plt.show()
 plot_channel_cross_section_unrolled(chamber_geo, Encore)           # flat, dimensioned strip view

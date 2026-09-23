@@ -168,22 +168,30 @@ def export_csv(x, y, filepath="engine_contour.csv", dx=None, n_points=500):
  
  
 #DXF export
-def export_dxf_analytic(info, x_chamber_start, conv_half_angle_deg, theta_n_deg,filepath="engine_contour.dxf", mirror=True, units="m"):
+def export_dxf_analytic(info, x_chamber_start, conv_half_angle_deg, theta_n_deg, filepath="engine_contour.dxf", mirror=True, units="mm"):
+    # `scale` converts every coordinate written into an entity so the header
+    # flag ($INSUNITS) and the actual numbers agree. All upstream geometry
+    # (info dict, x_chamber_start) is computed in meters, so scale=1000.0
+    # for units="mm" turns 0.1995 m into 199.5 (mm) in the file.
+    scale = {"mm": 1000.0, "in": 1000.0 / 25.4, "m": 1.0}.get(units, 1.0)
 
-    Rc, x1, R_conv = info["Rc"], info["x1"], info["R_conv"]
-    Rt, Ru, Rd = info["Rt"], info["Ru"], info["Rd"]
-    N, Q, E = info["N"], info["Q"], info["E"]
- 
+    Rc, x1, R_conv = info["Rc"] * scale, info["x1"] * scale, info["R_conv"] * scale
+    Rt, Ru, Rd = info["Rt"] * scale, info["Ru"] * scale, info["Rd"] * scale
+    N = (info["N"][0] * scale, info["N"][1] * scale)
+    Q = (info["Q"][0] * scale, info["Q"][1] * scale)
+    E = (info["E"][0] * scale, info["E"][1] * scale)
+    x_chamber_start = x_chamber_start * scale
+
     doc = ezdxf.new("R2010")
     doc.header["$INSUNITS"] = {"mm": 4, "in": 1, "m": 6}.get(units, 0)
     msp = doc.modelspace()
     doc.layers.add(name="WALL_UPPER", color=5)
     doc.layers.add(name="CENTERLINE", color=1)
- 
+
     def add_wall_geometry(layer, sign):
         msp.add_line((x_chamber_start, sign * Rc), (x1, sign * Rc),
                      dxfattribs={"layer": layer})
- 
+
         ang_lo, ang_hi = 90.0 - conv_half_angle_deg, 90.0
         if sign > 0:
             msp.add_arc(center=(x1, Rc - R_conv), radius=R_conv,
@@ -193,7 +201,7 @@ def export_dxf_analytic(info, x_chamber_start, conv_half_angle_deg, theta_n_deg,
             msp.add_arc(center=(x1, -(Rc - R_conv)), radius=R_conv,
                         start_angle=-ang_hi, end_angle=-ang_lo,
                         dxfattribs={"layer": layer})
- 
+
         ang_lo, ang_hi = -(90.0 + conv_half_angle_deg), -90.0
         if sign > 0:
             msp.add_arc(center=(0, Ru + Rt), radius=Ru,
@@ -203,7 +211,7 @@ def export_dxf_analytic(info, x_chamber_start, conv_half_angle_deg, theta_n_deg,
             msp.add_arc(center=(0, -(Ru + Rt)), radius=Ru,
                         start_angle=-ang_hi, end_angle=-ang_lo,
                         dxfattribs={"layer": layer})
- 
+
         ang_lo, ang_hi = -90.0, theta_n_deg - 90.0
         if sign > 0:
             msp.add_arc(center=(0, Rd + Rt), radius=Rd,
@@ -213,27 +221,26 @@ def export_dxf_analytic(info, x_chamber_start, conv_half_angle_deg, theta_n_deg,
             msp.add_arc(center=(0, -(Rd + Rt)), radius=Rd,
                         start_angle=-ang_hi, end_angle=-ang_lo,
                         dxfattribs={"layer": layer})
- 
+
         sp = msp.add_spline(dxfattribs={"layer": layer})
         sp.control_points = [(N[0], sign * N[1], 0),
                               (Q[0], sign * Q[1], 0),
                               (E[0], sign * E[1], 0)]
         sp.dxf.degree = 2
         sp.knots = [0, 0, 0, 1, 1, 1]
- 
+
     add_wall_geometry("WALL_UPPER", +1)
- 
+
     if mirror:
         doc.layers.add(name="WALL_LOWER", color=5)
         add_wall_geometry("WALL_LOWER", -1)
- 
+
     msp.add_line((x_chamber_start, 0), (E[0], 0), dxfattribs={"layer": "CENTERLINE"})
- 
+
     doc.saveas(filepath)
-    print(f"Saved DXF to {filepath}  (units label: {units}, $INSUNITS={doc.header['$INSUNITS']})")
+    print(f"Saved DXF to {filepath}  (units label: {units}, $INSUNITS={doc.header['$INSUNITS']}, scale={scale})")
     print("Entities: 1 LINE (chamber) + 3 ARC (converging, throat-up, throat-down) "
           "+ 1 SPLINE (bell) per wall side -- no sampled polyline.")
-
 card = """
     fuel C3H8O-2propanol C 3 H 8 O 1    wt%=70.0
     h,cal=-65133.     t(k)=298.15   rho=0.786
