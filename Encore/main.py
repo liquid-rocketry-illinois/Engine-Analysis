@@ -11,6 +11,7 @@ m_dot = 2 #kg/s
 ofratio = 1.0
 exit_pressure = 101325 #Pa = 1atm
 chamber_pressure = 464*psi_to_pa #Pa
+starting_fluid_pressure = 500*psi_to_pa #Pa
 
 CEA = CEA_numbers(chamber_pressure,ofratio,exit_pressure,m_dot)
 [eps,chamber_temp,cp,gamma,gamma2,gamma3,ISPU,ISP,exit_mach,Thrust,c_star] = CEA
@@ -80,7 +81,8 @@ Encore = Engine(
     M=M,
     T_inf_0=T_inf_0,
     OF=ofratio,
-    coolant = coolant_fluid
+    coolant = coolant_fluid,
+    P_chan_0= starting_fluid_pressure
 )
  
 run_engine(Encore)

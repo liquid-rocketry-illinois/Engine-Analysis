@@ -39,7 +39,7 @@ The csv file is a CONSTANT DX file showing radius vs x as defined by the contour
  
 class Engine:
     def __init__(self, n_channels, c_star, t_BW, P0, T0, contour_file_name,
-                 fin_width, h_c, gamma, R, M, T_inf_0, OF, coolant):
+                 fin_width, h_c, gamma, R, M, T_inf_0, OF, coolant, P_chan_0):
         self.n_channels = n_channels            # number of channels
         self.c_star = c_star
         self.t_BW = t_BW                        # mm - bottom wall thickness
@@ -54,6 +54,7 @@ class Engine:
         self.T_inf_0 = T_inf_0                  # K - initial temperature of the coolant fluid
         self.OF = OF                            # OF - ox to fuel ratio by mass - make sure it is up to date with the CEA
         self.coolant = coolant                  # The coolant fluid that is run thru the channels (str) ex:"IPA"
+        self.P_chan_0 = P_chan_0                # Starting pressure of the fluid in (Pa)
  
 ##Claude CSV overlay
 def overlay_contour_on_axes(axes, x, A):
@@ -110,7 +111,7 @@ def run_graphs(T1, T2, T3, T_inf, x,A=None):
     fig.tight_layout()
     plt.show()
  
-def run_section(A, Dt, Rc_throat, a, b, fin_width, t_BW, R, gamma, M, P0, T0, T1, T_inf, Mach, mdot, c_star, dx, L, n_channels):
+def run_section(A, Dt, Rc_throat, a, b, fin_width, t_BW, R, gamma, M, P0, T0, T1, T_inf, Mach, mdot, c_star, dx, L, n_channels, p_curr):
     #define gas constant per station
     mu_gas = calculate_mu_gas(M, T1, P0)
     k_gas = calculate_k_gas(M, T1, P0)
@@ -170,7 +171,14 @@ def run_section(A, Dt, Rc_throat, a, b, fin_width, t_BW, R, gamma, M, P0, T0, T1
     T_inf_next = T_inf + (Q_fluid) / (mdot * cp_fluid) # ALECS VERSION
     #print(T1, T2, T3, T_inf, T_inf_next)
 
-    return T2, T3, T_inf_next, Q_fluid, P
+    # pressure drop calculations 
+    E_fric = 15e-6 # hard coded for now [m] 
+    Dh = 4 * (a*b) / (2*(a+b)) # hydraliuc diameter 
+    fric = f_chruch(Re(rho_fluid, u_fluid, Dh, viscosity_fluid), Dh, E_fric)
+    
+    press_out = update_press(p_curr, fric, rho_fluid, u_fluid, dx, Dh)
+
+    return T2, T3, T_inf_next, Q_fluid, P, press_out
  
  
 def run_engine(engine):
@@ -197,6 +205,7 @@ def run_engine(engine):
     T2 = np.ones(len(x)) * engine.T0
     T3 = np.ones(len(x)) * engine.T0
     T_inf = np.ones(len(x)) * engine.T_inf_0
+    P_chan = np.ones(len(x)) * engine.P_chan_0 
 
     L = 0 #m Current length along the engine contour - used for Hauser correlation
     Q_fluid = 0
@@ -205,9 +214,10 @@ def run_engine(engine):
 
     for i in range(len(x)):
         L += dx
-        T2[-1-i], T3[-1-i], Tinf_next, Q_fluid, P = run_section(A[-1 - i], chamber_geo["D_t"], chamber_geo["Rc_throat_up"], a[-1-i], engine.h_c, engine.fin_width, engine.t_BW, engine.R, engine.gamma, engine.M, engine.P0, engine.T0, T1[-1-i], T_inf[-1-i], Mach[-1-i], mdot_f_c, engine.c_star, dx, L, engine.n_channels)
+        T2[-1-i], T3[-1-i], Tinf_next, Q_fluid, P, P_chan_next = run_section(A[-1 - i], chamber_geo["D_t"], chamber_geo["Rc_throat_up"], a[-1-i], engine.h_c, engine.fin_width, engine.t_BW, engine.R, engine.gamma, engine.M, engine.P0, engine.T0, T1[-1-i], T_inf[-1-i], Mach[-1-i], mdot_f_c, engine.c_star, dx, L, engine.n_channels, P_chan[-1-i])
         if i < len(x)-1:
             T_inf[-2-i] = Tinf_next
+            P_chan[-2-i] = P_chan_next 
         Q_fluid_total += Q_fluid
         output_power += P
     
@@ -215,6 +225,9 @@ def run_engine(engine):
 
     print(f"Power to Fluid =     {fluid_power/1000000:.4f} MW")
     print(f"Total power =        {output_power/1000000:.4f} MW")
-    print(f"Pct power to fluid = {100*fluid_power/output_power:.4f} %")
+    print(f"Pct power to fluid = {100*fluid_power/output_power:.4f} %") # FIX ME !!
+    print("\n")
+    print(f"Starting Fluid Pressure of: {P_chan[-1]*(1/6894.76)} psi")
+    print(f"Total Pressure Drop In Each Channel: {(1/6894.76)*abs(P_chan[0] - P_chan[-1])} psi")
 
     run_graphs(T1, T2, T3, T_inf, x,A)

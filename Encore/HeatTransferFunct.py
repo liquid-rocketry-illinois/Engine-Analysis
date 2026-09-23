@@ -1,4 +1,5 @@
 import numpy as np
+import math as m
 
 def RthFin(h,kf,L,finw,dx):
 
@@ -265,5 +266,21 @@ def get_fluid_props(fluid):
 
     if fluid != "IPA":
         raise ValueError(f"Fluid: {fluid} is NOT suported by this program!")
+
+
+def f_chruch(Re, Dh, E):
+    """
+    Re = Reynold number 
+    Dh = hydraluic diameter (m)
+    E = pipe roughness (m)
+
+    returns f (friction factor) using Churchill Equation 
+    """
+
+    A = (2.457 * m.log(1/((7/Re)**0.9+(0.27*E/Dh))))**16
+    B = (37530/ Re)**16
+    f = 8 * (((8/Re)**12 + (1/(A+B)**(3/2)))**(1/12))
+
+    return f
 
     
