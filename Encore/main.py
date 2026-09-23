@@ -8,7 +8,7 @@ psi_to_pa = 6894.76
 
 ##Sizing Params
 m_dot = 2 #kg/s
-ofratio = 1.2
+ofratio = 1.0
 exit_pressure = 101325 #Pa = 1atm
 chamber_pressure = 464*psi_to_pa #Pa
 
@@ -22,11 +22,11 @@ L_star = 1.2 #m
 coolant_fluid = "Water"
 
 ##Regen Geo Params
-n_channels= 60
+n_channels= 90
 t_BW= 0.0625 * 0.0254 #~1.5mm thick wall
 contour_file_name="engine_contour.csv"
 fin_width=0.5/1000 #m 
-h_c = 0.375 * 0.0254 #m ~9.5mm
+h_c = 0.0875 * 0.0254 #m ~9.5mm
 M= [0.05, 0.36, 0.29, 0.01, 0.05, 0.24]
 T_inf_0= 300 #K
 
@@ -39,9 +39,9 @@ length_pct = 0.8 #current agreed upon values
 cone_half_angle_deg = 15 #deg
 Ru_over_Rt = 1.5 #how gently the converign section blends to throat
 Rd_over_Rt = 0.382 #curvature post throat, cant realy change this cause Rao said so
-stations_bell = 200 #fidelty of bell
+stations_bell = 100 #fidelty of bell
 station_throat_up = 100 #upward section of throat before proper bell
-stations_throat_down = 200 #fidelity downstream of throat
+stations_throat_down = 100 #fidelity downstream of throat
 
 ##Other Inputs
 tol_pct = 10E-7 #tol

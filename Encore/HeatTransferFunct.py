@@ -78,7 +78,7 @@ def calculate_kc(T_ref1, T_ref2, mat="Inco"):
                 return k1 + (k2 - k1) * (T - T1) / (T2 - T1)
 
     if mat == "Al":
-        return 200 # w / mk of AL alloy
+        return 300 # w / mk of AL alloy
 
 
 
