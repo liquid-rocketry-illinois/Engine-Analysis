@@ -9,13 +9,20 @@ units = "mm"
 
 ##Sizing Params
 m_dot = 2 #kg/s
+eta_c_star = 0.95 #C* efficiency used for throat sizing 
 ofratio = 1.2
+<<<<<<< HEAD
+=======
+#ofratio = 1.0
+>>>>>>> test/cstar-efficiency
 exit_pressure = 101325 #Pa = 1atm
+ambient_pressure = 101325 #Pa, sea-level ambient pressure for thrust calc
 chamber_pressure = 464*psi_to_pa #Pa
 starting_fluid_pressure = 650*psi_to_pa #Pa
 
 CEA = CEA_numbers(chamber_pressure,ofratio,exit_pressure,m_dot)
 [eps,chamber_temp,cp,gamma,gamma2,gamma3,ISPU,ISP,exit_mach,Thrust,c_star] = CEA
+c_star_adjusted = eta_c_star * c_star
 cp = cp*1000 #convert to J/kg K
 R_spec = (cp*(gamma-1))/gamma #j/kg K
 L_star = 1.2 #m
@@ -47,12 +54,25 @@ stations_throat_down = 100 #fidelity downstream of throat
 
 ##Other Inputs
 tol_pct = 10E-7 #tol
-g0 = 9.8 #m/s
+g0 = 9.81 #m/s^2, matching CEA_numbers' Isp-to-thrust conversion
 
 ##Calc Contour
-area_throat, Rt = throat_goat(m_dot, c_star,chamber_pressure)
+area_throat, Rt = throat_goat(m_dot, c_star_adjusted,chamber_pressure)
 
 x,y,info = full_engine_contour(Rt, eps, theta_n_deg,theta_e_deg, contraction_ratio, L_star, conv_half_angle_deg, length_pct, cone_half_angle_deg, Ru_over_Rt, Rd_over_Rt, stations_bell, station_throat_up, stations_throat_down)
+
+# Performance: retain ideal CEA vacuum Isp; efficiency adjusts geometry only.
+# The ambient pressure correction assumes attached nozzle flow.
+area_exit = eps * area_throat
+vacuum_isp = ISP
+vacuum_thrust = vacuum_isp * m_dot * g0
+sea_level_thrust = vacuum_thrust - area_exit * ambient_pressure
+sea_level_isp = sea_level_thrust / (m_dot * g0)
+print(f"Adjusted C*: {c_star_adjusted:.2f} m/s (efficiency = {eta_c_star:.3f})")
+print(f"CEA ideal vacuum thrust: {vacuum_thrust:.2f} N")
+print(f"CEA ideal vacuum Isp: {vacuum_isp:.2f} s")
+print(f"Sea-level thrust: {sea_level_thrust:.2f} N")
+print(f"Sea-level Isp: {sea_level_isp:.2f} s")
 
 #Plot
 fig = plot_full_contour(x, y, info)
