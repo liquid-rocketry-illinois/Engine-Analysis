@@ -10,10 +10,9 @@ units = "mm"
 ##Sizing Params
 m_dot = 2 #kg/s
 ofratio = 1.2
-ofratio = 1.0
 exit_pressure = 101325 #Pa = 1atm
 chamber_pressure = 464*psi_to_pa #Pa
-starting_fluid_pressure = 500*psi_to_pa #Pa
+starting_fluid_pressure = 650*psi_to_pa #Pa
 
 CEA = CEA_numbers(chamber_pressure,ofratio,exit_pressure,m_dot)
 [eps,chamber_temp,cp,gamma,gamma2,gamma3,ISPU,ISP,exit_mach,Thrust,c_star] = CEA
@@ -22,14 +21,14 @@ R_spec = (cp*(gamma-1))/gamma #j/kg K
 L_star = 1.2 #m
 
 # Channel FLuid - only used in heat transfer calcs not chamber design. Mdot still controlled 
-coolant_fluid = "Water"
+coolant_fluid = "IPA"
 
 ##Regen Geo Params
-n_channels= 90
-t_BW= 0.0625 * 0.0254 #~1.5mm thick wall
+n_channels= 180
+t_BW= 0.0015875 #TRUST
 contour_file_name="engine_contour.csv"
 fin_width=0.5/1000 #m 
-h_c = 0.0875 * 0.0254 #m ~9.5mm
+h_c = 0.001#m 
 M= [0.05, 0.36, 0.29, 0.01, 0.05, 0.24]
 T_inf_0= 300 #K
 
@@ -92,10 +91,10 @@ run_engine(Encore)
 ##Crossection Plot
 chamber_geo = parse_contour("engine_contour.csv")
 
-plot_channel_cross_section(chamber_geo, Encore)            # defaults to the throat station
-plt.show()
+# plot_channel_cross_section(chamber_geo, Encore)            # defaults to the throat station
+# plt.show()
 
-plot_channel_cross_section(chamber_geo, Encore, x_station=0.0)     # or slice at a specific x [m]
-plt.show()
-plot_channel_cross_section_unrolled(chamber_geo, Encore)           # flat, dimensioned strip view
-plt.show()
+# plot_channel_cross_section(chamber_geo, Encore, x_station=0.0)     # or slice at a specific x [m]
+# plt.show()
+# plot_channel_cross_section_unrolled(chamber_geo, Encore)           # flat, dimensioned strip view
+# plt.show()
