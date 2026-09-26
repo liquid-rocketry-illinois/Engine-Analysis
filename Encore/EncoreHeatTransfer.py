@@ -25,6 +25,11 @@ INPUTS
         R: specific gas constant [J/kg-K]
         M: mass fractions of: CO, CO2, H20, O, OH, O2, in that order
         T_inf_0: initial temperature of the coolant fluid [K]
+
+        NOTE: the coolant's starting (inlet) pressure is no longer a required input - it is
+        calculated in run_engine() as chamber_pressure*1.2 + the channel's own frictional
+        pressure loss, so the fluid always arrives at the injector end with a 20% margin over
+        chamber pressure.
  
 OUTPUTS
 -------
@@ -39,7 +44,7 @@ The csv file is a CONSTANT DX file showing radius vs x as defined by the contour
  
 class Engine:
     def __init__(self, n_channels, c_star, t_BW, P0, T0, contour_file_name,
-                 fin_width, h_c, gamma, R, M, T_inf_0, OF, coolant, P_chan_0):
+                 fin_width, h_c, gamma, R, M, T_inf_0, OF, coolant):
         self.n_channels = n_channels            # number of channels
         self.c_star = c_star
         self.t_BW = t_BW                        # mm - bottom wall thickness
@@ -54,7 +59,6 @@ class Engine:
         self.T_inf_0 = T_inf_0                  # K - initial temperature of the coolant fluid
         self.OF = OF                            # OF - ox to fuel ratio by mass - make sure it is up to date with the CEA
         self.coolant = coolant                  # The coolant fluid that is run thru the channels (str) ex:"IPA"
-        self.P_chan_0 = P_chan_0                # Starting pressure of the fluid in (Pa)
  
 ##Claude CSV overlay
 def overlay_contour_on_axes(axes, x, A):
@@ -69,13 +73,30 @@ def overlay_contour_on_axes(axes, x, A):
         ax_r.spines["right"].set_visible(False)
 
 
-def run_graphs(T1, T2, T3, T_inf, x,A=None):
-    """Plot each temperature profile on its own axes in a 2x2 grid."""
+def run_graphs(T1, T2, T3, T_inf, x, Q_fluid=None, P_chan=None, u_fluid=None, P_chamber=None, A=None,
+               OF=None, mdot=None, n_channels=None, h_c=None):
+    """Plot each profile on its own axes in a 3x3 grid. The last panel is left blank.
+
+    P_chamber is the local hot-gas static (chamber-side) pressure at each x station, not a
+    single constant - so dP_chan is channel pressure minus chamber pressure at that same x,
+    station by station. Pressures are plotted in psi.
+    """
+    PA_TO_PSI = 1.0 / 6894.76
+
+    dP_chan_psi = None if (P_chan is None or P_chamber is None) else (P_chan - P_chamber) * PA_TO_PSI
+    P_chan_psi = None if P_chan is None else P_chan * PA_TO_PSI
+    P_chamber_psi = None if P_chamber is None else P_chamber * PA_TO_PSI
+
     series = [
-        (T1, "T1 - hot gas"),
-        (T2, "T2 - wall"),
-        (T3, "T3 - wall"),
-        (T_inf, "T_inf - coolant bulk"),
+        (T1, "T1 - hot gas", "Temperature [K]"),
+        (T2, "T2 - wall (gas side)", "Temperature [K]"),
+        (T3, "T3 - wall (coolant side)", "Temperature [K]"),
+        (T_inf, "T_inf - coolant bulk", "Temperature [K]"),
+        (Q_fluid, "Heat transfer rate to fluid", "Q [W]"),
+        (dP_chan_psi, "Channel - chamber pressure diff", "\u0394P [psi]"),
+        (P_chan_psi, "Channel pressure", "P [psi]"),
+        (u_fluid, "Coolant velocity", "u [m/s]"),
+        (P_chamber_psi, "Chamber (hot-gas) pressure", "P [psi]"),
     ]
 
     print("\n")
@@ -87,10 +108,15 @@ def run_graphs(T1, T2, T3, T_inf, x,A=None):
     material_limit_K = 925
     boiling_point_K = 508.88  # water @ 450 psia (stand-in for IPA until real high-pressure IPA data is available)
 
-    fig, axes = plt.subplots(2, 2, figsize=(10, 8), sharex=True)
-    for ax, (T, label) in zip(axes.flat, series):
-        ax.plot(x, T, linewidth=2, color="#1f4e79")
-        ax.set_title(label)
+    fig, axes = plt.subplots(3, 3, figsize=(14, 11), sharex=True)
+
+    for ax, (data, title, ylabel) in zip(axes.flat, series):
+        if data is None:
+            ax.axis("off")
+            continue
+        ax.plot(x, data, linewidth=2, color="#1f4e79")
+        ax.set_title(title)
+        ax.set_ylabel(ylabel)
         ax.grid(True, linewidth=0.5, alpha=0.3)
 
     line_limit = axes.flat[1].axhline(material_limit_K, color="red", linestyle="--", label="Material limit (925 K)")
@@ -102,10 +128,22 @@ def run_graphs(T1, T2, T3, T_inf, x,A=None):
 
     for ax in axes[-1, :]:
         ax.set_xlabel("x [m]")
-    for ax in axes[:, 0]:
-        ax.set_ylabel("Temperature [K]")
 
-    fig.suptitle("Temperature Profiles Along Engine Contour")
+    info_bits = []
+    if OF is not None:
+        info_bits.append(f"O/F = {OF:.2f}")
+    if mdot is not None:
+        info_bits.append(f"m\u0307 = {mdot:.3f} kg/s")
+    if n_channels is not None:
+        info_bits.append(f"n_channels = {n_channels}")
+    if h_c is not None:
+        info_bits.append(f"h_c = {h_c*1000:.2f} mm")
+    subtitle = "   |   ".join(info_bits)
+
+    title = "Engine Thermal, Pressure, and Velocity Profiles Along Contour"
+    if subtitle:
+        title += f"\n{subtitle}"
+    fig.suptitle(title)
     fig.legend(handles=[line_limit, line_boil], loc="lower center", ncol=2,
                bbox_to_anchor=(0.5, -0.02), frameon=False)
     fig.tight_layout()
@@ -178,7 +216,7 @@ def run_section(A, Dt, Rc_throat, a, b, fin_width, t_BW, R, gamma, M, P0, T0, T1
     
     press_out = update_press(p_curr, fric, rho_fluid, u_fluid, dx, Dh)
 
-    return T2, T3, T_inf_next, Q_fluid, P, press_out
+    return T2, T3, T_inf_next, Q_fluid, P, press_out, u_fluid
  
  
 def run_engine(engine):
@@ -194,6 +232,7 @@ def run_engine(engine):
     dx = x[1]-x[0]
 
     Mach, A_star, mdot, res = calculate_parameters(A, x, engine.P0, engine.T0, engine.gamma, engine.R)    
+    p_gas = np.array([r[4] for r in res])  # local hot-gas static pressure at each x station [Pa]
     
     OF = engine.OF
     mdot_f = mdot / (OF + 1)
@@ -205,29 +244,49 @@ def run_engine(engine):
     T2 = np.ones(len(x)) * engine.T0
     T3 = np.ones(len(x)) * engine.T0
     T_inf = np.ones(len(x)) * engine.T_inf_0
-    P_chan = np.ones(len(x)) * engine.P_chan_0 
+    # Placeholder inlet pressure just to get the trace's SHAPE - the Darcy-Weisbach loss at each
+    # station only depends on rho, mu, v and Dh (all fixed fluid/geometry values here), not on the
+    # absolute pressure level, so this trace is identical up to a constant offset regardless of
+    # what we start it at. The real starting pressure is solved for and applied below.
+    P_chan_placeholder = 0.0
+    P_chan = np.ones(len(x)) * P_chan_placeholder
 
     L = 0 #m Current length along the engine contour - used for Hauser correlation
     Q_fluid = 0
     Q_fluid_total = 0
     output_power = 0
+    Q_fluid_arr = np.zeros(len(x))   # heat transfer rate to fluid at each station [W]
+    vel_arr = np.zeros(len(x))       # coolant velocity at each station [m/s]
 
     for i in range(len(x)):
         L += dx
-        T2[-1-i], T3[-1-i], Tinf_next, Q_fluid, P, P_chan_next = run_section(A[-1 - i], chamber_geo["D_t"], chamber_geo["Rc_throat_up"], a[-1-i], engine.h_c, engine.fin_width, engine.t_BW, engine.R, engine.gamma, engine.M, engine.P0, engine.T0, T1[-1-i], T_inf[-1-i], Mach[-1-i], mdot_f_c, engine.c_star, dx, L, engine.n_channels, P_chan[-1-i])
+        T2[-1-i], T3[-1-i], Tinf_next, Q_fluid, P, P_chan_next, u_fluid = run_section(A[-1 - i], chamber_geo["D_t"], chamber_geo["Rc_throat_up"], a[-1-i], engine.h_c, engine.fin_width, engine.t_BW, engine.R, engine.gamma, engine.M, engine.P0, engine.T0, T1[-1-i], T_inf[-1-i], Mach[-1-i], mdot_f_c, engine.c_star, dx, L, engine.n_channels, P_chan[-1-i])
         if i < len(x)-1:
             T_inf[-2-i] = Tinf_next
             P_chan[-2-i] = P_chan_next 
+        Q_fluid_arr[-1-i] = Q_fluid
+        vel_arr[-1-i] = u_fluid
         Q_fluid_total += Q_fluid
         output_power += P
     
     fluid_power = engine.n_channels*Q_fluid_total
 
+    # Solve for the real coolant inlet (starting) pressure, then shift the whole placeholder
+    # trace up to it. channel_pressure_loss is the total frictional drop end-to-end and, per the
+    # note above, is the same number no matter what P_chan_placeholder was set to.
+    channel_pressure_loss = P_chan[-1] - P_chan[0]
+    injection_margin_pct = 0.20
+    starting_fluid_pressure = engine.P0 + engine.P0 * injection_margin_pct + channel_pressure_loss
+    P_chan = P_chan + (starting_fluid_pressure - P_chan_placeholder)
+
     print(f"Power to Fluid =     {fluid_power/1000000:.4f} MW")
     print(f"Total power =        {output_power/1000000:.4f} MW")
     print(f"Pct power to fluid = {100*fluid_power/output_power:.4f} %") # FIX ME !!
     print("\n")
-    print(f"Starting Fluid Pressure of: {P_chan[-1]*(1/6894.76)} psi")
-    print(f"Total Pressure Drop In Each Channel: {(1/6894.76)*abs(P_chan[0] - P_chan[-1])} psi")
+    print(f"Chamber Pressure:                    {engine.P0*(1/6894.76):.2f} psi")
+    print(f"Required Coolant Starting Pressure:   {starting_fluid_pressure*(1/6894.76):.2f} psi  "
+          f"(= chamber P + 20% margin + channel pressure loss)")
+    print(f"Total Pressure Drop In Each Channel:  {channel_pressure_loss*(1/6894.76):.2f} psi")
 
-    run_graphs(T1, T2, T3, T_inf, x,A)
+    run_graphs(T1, T2, T3, T_inf, x, Q_fluid_arr, P_chan, vel_arr, p_gas, A,
+               OF=engine.OF, mdot=mdot, n_channels=engine.n_channels, h_c=engine.h_c)

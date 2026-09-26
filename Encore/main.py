@@ -9,10 +9,9 @@ units = "mm"
 
 ##Sizing Params
 m_dot = 2 #kg/s
-ofratio = 1.2
+ofratio = 1.0
 exit_pressure = 101325 #Pa = 1atm
 chamber_pressure = 464*psi_to_pa #Pa
-starting_fluid_pressure = 650*psi_to_pa #Pa
 
 CEA = CEA_numbers(chamber_pressure,ofratio,exit_pressure,m_dot)
 [eps,chamber_temp,cp,gamma,gamma2,gamma3,ISPU,ISP,exit_mach,Thrust,c_star] = CEA
@@ -24,11 +23,11 @@ L_star = 1.2 #m
 coolant_fluid = "IPA"
 
 ##Regen Geo Params
-n_channels= 180
+n_channels= 100
 t_BW= 0.0015875 #TRUST
 contour_file_name="engine_contour.csv"
 fin_width=0.5/1000 #m 
-h_c = 0.001#m 
+h_c = 5/1000 #m 
 M= [0.05, 0.36, 0.29, 0.01, 0.05, 0.24]
 T_inf_0= 300 #K
 
@@ -82,8 +81,7 @@ Encore = Engine(
     M=M,
     T_inf_0=T_inf_0,
     OF=ofratio,
-    coolant = coolant_fluid,
-    P_chan_0= starting_fluid_pressure
+    coolant = coolant_fluid
 )
  
 run_engine(Encore)
