@@ -2,6 +2,7 @@
 import matplotlib.pyplot as plt
 from Enginecontourfunc import *
 from contour_parser import *
+from EncoreHeatTransfer import Engine, run_engine
 
 ##Useful english to SI conversions
 psi_to_pa = 6894.76
@@ -38,7 +39,7 @@ inj_stiffness = 0.20 #injector stiffness
 ##Design Inputs
 theta_n_deg = 23 #deg from rao tables
 theta_e_deg = 13 #from Rao tables
-contraction_ratio = 7 #free design choice, how stubby you want this bitch
+contraction_ratio = 9 #free design choice, how stubby you want this bitch
 conv_half_angle_deg = 45 #deg, wall angle between the start of thraot and entry arc
 length_pct = 0.8 #current agreed upon values
 cone_half_angle_deg = 15 #deg
@@ -57,7 +58,7 @@ area_throat, Rt = throat_goat(m_dot, c_star,chamber_pressure)
 
 x,y,info = full_engine_contour(Rt, eps, theta_n_deg,theta_e_deg, contraction_ratio, L_star, conv_half_angle_deg, length_pct, cone_half_angle_deg, Ru_over_Rt, Rd_over_Rt, stations_bell, station_throat_up, stations_throat_down)
 
-#Plot
+#Plot Contour
 fig = plot_full_contour(x, y, info)
 plt.show()
 
@@ -68,8 +69,6 @@ export_csv(x, y, filepath="engine_contour.csv")
 export_dxf_analytic(info, info["x_chamber_start"], conv_half_angle_deg, theta_n_deg, mirror=False, units="mm")
 
 ###Heat Transfer Stuff Here
-from EncoreHeatTransfer import Engine, run_engine
-
 #Class
 Encore = Engine(
     n_channels=n_channels,
