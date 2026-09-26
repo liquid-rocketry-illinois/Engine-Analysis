@@ -12,13 +12,15 @@ units = "mm" #for dxf only
 ##Sizing Params
 m_dot = 2 #kg/s
 ofratio = 1
+eta_c_star = 0.90 #C* efficiency used for throat sizing 
 exit_pressure = 101325 #Pa = 1atm
+ambient_pressure = 101325 #Pa = 1atm
 chamber_pressure = 464*psi_to_pa #Pa
 
 #calced CEA params
 CEA = CEA_numbers(chamber_pressure,ofratio,exit_pressure,m_dot)
 [eps,chamber_temp,cp,gamma,gamma2,gamma3,ISPU,ISP,exit_mach,Thrust,c_star,MW_chamber,Y_chamber] = CEA
-
+c_star_adjusted = eta_c_star * c_star
 cp = cp*1000 #convert to J/kg K
 R_spec = 8314.46/MW_chamber #j/kg K
 L_star = 1.2 #m
@@ -27,7 +29,7 @@ L_star = 1.2 #m
 coolant_fluid = "IPA70"
 
 ##Regen Geo Params
-n_channels= 160
+n_channels= 80
 t_BW= 0.001 #m
 contour_file_name="engine_contour.csv"
 fin_width=0.5/1000 #m 
@@ -54,9 +56,22 @@ tol_pct = 10E-7 #tol
 g0 = 9.8 #m/s
 
 ##Calc Contour
-area_throat, Rt = throat_goat(m_dot, c_star,chamber_pressure)
+area_throat, Rt = throat_goat(m_dot, c_star_adjusted, chamber_pressure)
 
 x,y,info = full_engine_contour(Rt, eps, theta_n_deg,theta_e_deg, contraction_ratio, L_star, conv_half_angle_deg, length_pct, cone_half_angle_deg, Ru_over_Rt, Rd_over_Rt, stations_bell, station_throat_up, stations_throat_down)
+
+# Performance: retain ideal CEA vacuum Isp; efficiency adjusts geometry only.
+# The ambient pressure correction assumes attached nozzle flow.
+area_exit = eps * area_throat
+vacuum_isp = ISP
+vacuum_thrust = vacuum_isp * m_dot * g0
+sea_level_thrust = vacuum_thrust - area_exit * ambient_pressure
+sea_level_isp = sea_level_thrust / (m_dot * g0)
+print(f"Adjusted C*: {c_star_adjusted:.2f} m/s (efficiency = {eta_c_star:.3f})")
+print(f"CEA ideal vacuum thrust: {vacuum_thrust:.2f} N")
+print(f"CEA ideal vacuum Isp: {vacuum_isp:.2f} s")
+print(f"Sea-level thrust: {sea_level_thrust:.2f} N")
+print(f"Sea-level Isp: {sea_level_isp:.2f} s")
 
 #Plot Contour
 fig = plot_full_contour(x, y, info)
@@ -91,7 +106,7 @@ Encore = Engine(
 run_engine(Encore)
 
 ##Crossection Plot
-chamber_geo = parse_contour("engine_contour.csv")
+# chamber_geo = parse_contour("engine_contour.csv")
 
 # plot_channel_cross_section(chamber_geo, Encore)            # defaults to the throat station
 # plt.show()
