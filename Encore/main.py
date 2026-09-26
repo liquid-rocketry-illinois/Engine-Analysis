@@ -21,10 +21,10 @@ R_spec = 8314.46/MW_chamber #j/kg K
 L_star = 1.2 #m
 
 # Channel FLuid - only used in heat transfer calcs not chamber design. Mdot still controlled 
-coolant_fluid = "IPA"
+coolant_fluid = "IPA70"
 
 ##Regen Geo Params
-n_channels= 180
+n_channels= 120
 t_BW= 0.0015875 #TRUST
 contour_file_name="engine_contour.csv"
 fin_width=0.5/1000 #m 

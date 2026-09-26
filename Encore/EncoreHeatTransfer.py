@@ -70,7 +70,7 @@ def overlay_contour_on_axes(axes, x, A):
         ax_r.spines["right"].set_visible(False)
 
 
-def run_graphs(T1, T2, T3, T_inf, x,A=None):
+def run_graphs(T1, T2, T3, T_inf, x, A=None, T_sat=None):
     """Plot each temperature profile on its own axes in a 2x2 grid."""
     series = [
         (T1, "T1 - hot gas"),
@@ -86,7 +86,7 @@ def run_graphs(T1, T2, T3, T_inf, x,A=None):
     print(f"T_inf - Coolant Max: {max(T_inf)} k")
 
     material_limit_K = 925
-    boiling_point_K = 508.88  # water @ 450 psia (stand-in for IPA until real high-pressure IPA data is available)
+    
 
     fig, axes = plt.subplots(2, 2, figsize=(10, 8), sharex=True)
     for ax, (T, label) in zip(axes.flat, series):
@@ -96,7 +96,8 @@ def run_graphs(T1, T2, T3, T_inf, x,A=None):
 
     line_limit = axes.flat[1].axhline(material_limit_K, color="red", linestyle="--", label="Material limit (925 K)")
     axes.flat[2].axhline(material_limit_K, color="red", linestyle="--")
-    line_boil = axes.flat[3].axhline(boiling_point_K, color="orange", linestyle="--", label="Boiling point (water @ 450 psia)")
+    line_boil = axes.flat[3].plot(x, T_sat, color="orange", linestyle="--", label="Coolant saturation temp (local pressure)")[0]
+    axes.flat[2].plot(x, T_sat, color="orange", linestyle="--")
 
     if A is not None:
         overlay_contour_on_axes(axes, x, A)
@@ -111,6 +112,7 @@ def run_graphs(T1, T2, T3, T_inf, x,A=None):
                bbox_to_anchor=(0.5, -0.02), frameon=False)
     fig.tight_layout()
     plt.show()
+    
  
 def run_section(A, Dt, Rc_throat, a, b, fin_width, t_BW, R, gamma, M, P0, T0, T1, T_inf, Mach, mdot, c_star, dx, L, n_channels, p_curr):
     #define gas constant per station
@@ -131,17 +133,19 @@ def run_section(A, Dt, Rc_throat, a, b, fin_width, t_BW, R, gamma, M, P0, T0, T1
     mu_fluid = viscosity_wt_temp(coolant_name, T_inf) #Coolant viscosity at local bulk temp
  
     Pr = pran(cp_gas, mu_gas, k_gas) #Gas Prandtl number
- 
+
+    #claude recovery fix, replaced T1 with T_aw everywhere
+    recovery = Pr**(1/3)
+    T_aw = T1 * (1 + recovery * (gamma - 1)/2 * Mach**2) 
+
     h2 = hCoolant(mu_fluid,k_f,cp_fluid,rho_fluid,u_fluid,a,b,L) #Heat transfer coefficient from the base wall into the coolant
-    P = 0
-    if (L <= dx):
-        P = calculate_power(mdot, cp_gas, T1, Mach, gamma, R) #W calculating the power (kinetic + thermal) passing through the section
+    
 
     #Defining variables so they're in scope for after the loop
     T2_guess_prev = 0
     T3_guess_prev = 0
-    T2_guess = T1
-    T3_guess = T1
+    T2_guess = T_aw
+    T3_guess = T_aw
     Rconv_1 = 0
     R_bw = 0
     R_fin = 0
@@ -162,8 +166,8 @@ def run_section(A, Dt, Rc_throat, a, b, fin_width, t_BW, R, gamma, M, P0, T0, T1
         Rconv_2 = RthConv(h2, a, dx)
         R_tot = Rconv_1 + R_bw + 1/((1/R_fin)+(1/Rconv_2))
  
-        Q = (T_inf - T1)/R_tot #This is the heat flux
-        T2_guess = Q*Rconv_1 + T1
+        Q = (T_inf - T_aw)/R_tot #This is the heat flux
+        T2_guess = Q*Rconv_1 + T_aw
         T3_guess = Q*R_bw + T2_guess
 
     T2 = T2_guess
@@ -181,7 +185,7 @@ def run_section(A, Dt, Rc_throat, a, b, fin_width, t_BW, R, gamma, M, P0, T0, T1
     
     press_out = update_press(p_curr, fric, rho_fluid, u_fluid, dx, Dh)
 
-    return T2, T3, T_inf_next, Q_fluid, P, press_out
+    return T2, T3, T_inf_next, Q_fluid, press_out
  
  
 def run_engine(engine):
@@ -218,14 +222,16 @@ def run_engine(engine):
 
     for i in range(len(x)):
         L += dx
-        T2[-1-i], T3[-1-i], Tinf_next, Q_fluid, P, P_chan_next = run_section(A[-1 - i], chamber_geo["D_t"], chamber_geo["Rc_throat_up"], a[-1-i], engine.h_c, engine.fin_width, engine.t_BW, engine.R, engine.gamma, engine.M, engine.P0, engine.T0, T1[-1-i], T_inf[-1-i], Mach[-1-i], mdot_f_c, engine.c_star, dx, L, engine.n_channels, P_chan[-1-i])
+        T2[-1-i], T3[-1-i], Tinf_next, Q_fluid, P_chan_next = run_section(A[-1 - i], chamber_geo["D_t"], chamber_geo["Rc_throat_up"], a[-1-i], engine.h_c, engine.fin_width, engine.t_BW, engine.R, engine.gamma, engine.M, engine.P0, engine.T0, T1[-1-i], T_inf[-1-i], Mach[-1-i], mdot_f_c, engine.c_star, dx, L, engine.n_channels, P_chan[-1-i])
         if i < len(x)-1:
             T_inf[-2-i] = Tinf_next
             P_chan[-2-i] = P_chan_next 
         Q_fluid_total += Q_fluid
-        output_power += P
+        # output_power += P
     
     fluid_power = engine.n_channels*Q_fluid_total
+    cp_gas_0 = calculate_cp_gas(engine.M, engine.T0, engine.P0)
+    output_power = calculate_power(mdot, cp_gas_0, T1[-1], Mach[-1], engine.gamma, engine.R)
 
     print(f"Power to Fluid =     {fluid_power/1000000:.4f} MW")
     print(f"Total power =        {output_power/1000000:.4f} MW")
@@ -257,4 +263,4 @@ def run_engine(engine):
     if (T_inf > T_sat).any():
         print("WARNING: coolant BULK temperature exceeds saturation - bulk boiling in the channels.")
 
-    run_graphs(T1, T2, T3, T_inf, x,A)
+    run_graphs(T1, T2, T3, T_inf, x, A, T_sat)
