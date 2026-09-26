@@ -11,27 +11,27 @@ units = "mm"
 m_dot = 2 #kg/s
 ofratio = 1.2
 exit_pressure = 101325 #Pa = 1atm
-ambient_pressure = 101325 #Pa, sea-level ambient pressure for thrust calc
 chamber_pressure = 464*psi_to_pa #Pa
+starting_fluid_pressure = 650*psi_to_pa #Pa
 
 CEA = CEA_numbers(chamber_pressure,ofratio,exit_pressure,m_dot)
-[eps,chamber_temp,cp,gamma,gamma2,gamma3,ISPU,ISP,exit_mach,Thrust,c_star] = CEA
-c_star_adjusted = eta_c_star * c_star
+[eps,chamber_temp,cp,gamma,gamma2,gamma3,ISPU,ISP,exit_mach,Thrust,c_star,MW_chamber,Y_chamber] = CEA
 cp = cp*1000 #convert to J/kg K
-R_spec = (cp*(gamma-1))/gamma #j/kg K
+R_spec = 8314.46/MW_chamber #j/kg K
 L_star = 1.2 #m
 
 # Channel FLuid - only used in heat transfer calcs not chamber design. Mdot still controlled 
-coolant_fluid = "IPA"
+coolant_fluid = "IPA70"
 
 ##Regen Geo Params
-n_channels= 100
-t_BW= 0.0015875 #TRUST
+n_channels= 120
+t_BW= 0.0015875 #
 contour_file_name="engine_contour.csv"
 fin_width=0.5/1000 #m 
-h_c = 5/1000 #m 
-M= [0.05, 0.36, 0.29, 0.01, 0.05, 0.24]
+h_c = 0.001#m 
+M = Y_chamber
 T_inf_0= 300 #K
+#ADD INJECTOR STIFFNESS
 
 ##Design Inputs
 theta_n_deg = 23 #deg from rao tables
@@ -48,25 +48,12 @@ stations_throat_down = 100 #fidelity downstream of throat
 
 ##Other Inputs
 tol_pct = 10E-7 #tol
-g0 = 9.81 #m/s^2, matching CEA_numbers' Isp-to-thrust conversion
+g0 = 9.8 #m/s
 
 ##Calc Contour
-area_throat, Rt = throat_goat(m_dot, c_star_adjusted,chamber_pressure)
+area_throat, Rt = throat_goat(m_dot, c_star,chamber_pressure)
 
 x,y,info = full_engine_contour(Rt, eps, theta_n_deg,theta_e_deg, contraction_ratio, L_star, conv_half_angle_deg, length_pct, cone_half_angle_deg, Ru_over_Rt, Rd_over_Rt, stations_bell, station_throat_up, stations_throat_down)
-
-# Performance: retain ideal CEA vacuum Isp; efficiency adjusts geometry only.
-# The ambient pressure correction assumes attached nozzle flow.
-area_exit = eps * area_throat
-vacuum_isp = ISP
-vacuum_thrust = vacuum_isp * m_dot * g0
-sea_level_thrust = vacuum_thrust - area_exit * ambient_pressure
-sea_level_isp = sea_level_thrust / (m_dot * g0)
-print(f"Adjusted C*: {c_star_adjusted:.2f} m/s (efficiency = {eta_c_star:.3f})")
-print(f"CEA ideal vacuum thrust: {vacuum_thrust:.2f} N")
-print(f"CEA ideal vacuum Isp: {vacuum_isp:.2f} s")
-print(f"Sea-level thrust: {sea_level_thrust:.2f} N")
-print(f"Sea-level Isp: {sea_level_isp:.2f} s")
 
 #Plot
 fig = plot_full_contour(x, y, info)
@@ -96,7 +83,8 @@ Encore = Engine(
     M=M,
     T_inf_0=T_inf_0,
     OF=ofratio,
-    coolant = coolant_fluid
+    coolant = coolant_fluid,
+    P_chan_0= starting_fluid_pressure
 )
  
 run_engine(Encore)

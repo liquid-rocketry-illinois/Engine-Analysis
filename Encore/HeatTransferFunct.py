@@ -20,23 +20,14 @@ def RthFin(h,kf,L,finw,dx):
 
     return( 1/(np.tanh(m*L) * (h*P*kf*A)**0.5) )
 
-def RthBW(kc,d,a,tBW,dx,n_channels, fin_width):
+def RthBW(kc, r_hot, tBW, dx, n_channels):
+    # Exact cylindrical-wall conduction resistance for one channel's share of the circumference
+    #   kc = wall conductivity, r_hot = hot-gas radius, tBW = wall thickness,
+    #   dx = axial station length, n_channels = number of channels
+    r1 = r_hot
+    r2 = r_hot + tBW
 
-    #Thermal resistance of a cylinder - cond 
-
-    #kc = thermal conductivity of chamber
-    #d = chamber diameter
-    #tBW = thickness of boundary wall
-    """
-    r1 = d/2
-    r2 = r1+tBW
-    num = np.log(r2/r1)
-    denom = 2*np.pi*dx*kc
-
-    return(num*n_channels/(denom))
-    """    
-    RthBW = tBW/(kc * (a + fin_width) * dx)
-    return RthBW
+    return np.log(r2/r1) * n_channels / (2*np.pi*kc*dx)
 
 def RthConv(h,wc,dx):
 
@@ -188,48 +179,32 @@ def update_press(P_i, f, rho, v, L, Dh):
     return P_o
 
 def hCoolant(mu, kf, cp, rho, v, a, b, L):
-    #Variable correlation based on Reynolds and Prandtl numbers
-
-    #mu = dynamic viscosity of fluid
-    #kf = thermal conductivity of fluid
-    #cp = specific heat const pressure of fluid
-    #rho = fluid density
-    #v = fluid velocity
-    #a,b = width and height of channel
-
+    # Re < 2300: Hausen laminar | Re > 4000: Gnielinski | 2300-4000: linear blend
     Pr = cp * mu/kf
-    A = a*b  #cross sectional area
-    P = 2*(a+b)
-    Dh = 4 * A/P
+    Dh = 4 * (a*b) / (2*(a+b))
     Re = rho * v * Dh / mu
-    Nu = 0
 
-    if Re <= 3000: # should be 2300 but then there would be a gap in Re range 
-        #Hausen correlation for laminar flow
-        Nu = 3.66 + (0.0668 * Re * Pr *(Dh/L))/(1 + 0.04 * (Re * Pr *(Dh/L))**(2/3))
+    if not 0.5 <= Pr <= 2000:
+        raise ValueError(f"Pr number of {Pr} is out of range for Gnielinski, use different correlation")
 
-    elif Re >= 10000:
-        #Dittus-Boelter correlation for turbulent flow
-        if 0.6 <= Pr <= 160:
-            Nu = 0.023* Re**0.8 * Pr**0.4
-        else:
-            raise ValueError(f"Pr number of {Pr} is out of range, use different correlation")
+    def nu_laminar(Re_):
+        Gz = Re_ * Pr * Dh / L
+        return 3.66 + (0.0668 * Gz)/(1 + 0.04 * Gz**(2/3))
 
-    elif Re >= 3000:
-        #Gnielinski's simplified correlations
-        if 0.6 <= Pr <= 1.5:
-            Nu = 0.0214*(Re**0.8-100)*Pr**0.4
-        if 1.5 <= Pr <= 500:
-            Nu = 0.012*(Re**0.87-280)*Pr**0.4
-        else:
-            raise ValueError(f"Pr number of {Pr} is out of range, use different correlation")
+    def nu_turbulent(Re_):
+        f = (0.790*np.log(Re_) - 1.64)**-2          # Petukhov, smooth tube
+        return (f/8)*(Re_ - 1000)*Pr / (1 + 12.7*np.sqrt(f/8)*(Pr**(2/3) - 1))
 
-    if Nu == 0:
-        print("hcoolant function is messed up")
+    Re_lam, Re_turb = 2300.0, 4000.0
+    if Re < Re_lam:
+        Nu = nu_laminar(Re)
+    elif Re > Re_turb:
+        Nu = nu_turbulent(Re)
+    else:
+        w = (Re - Re_lam)/(Re_turb - Re_lam)
+        Nu = (1 - w)*nu_laminar(Re_lam) + w*nu_turbulent(Re_turb)
 
-    h = Nu * kf/Dh
-
-    return(h)
+    return Nu * kf/Dh
 
 def get_fluid_props(fluid):
     """
@@ -257,15 +232,21 @@ def get_fluid_props(fluid):
         return cp_fluid, k_f, viscosity_fluid, rho_fluid
 
     if fluid == "Water":
-            cp_fluid = 4.18e3 # J / kg-K
-            k_f = 0.6 # W / m K
-            viscosity_fluid = 1e-3 # Pa s
-            rho_fluid = 1000 # kg / m3 (const.)
-    
-            return cp_fluid, k_f, viscosity_fluid, rho_fluid
+        cp_fluid = 4.18e3 # J / kg-K
+        k_f = 0.6 # W / m K
+        viscosity_fluid = 1e-3 # Pa s
+        rho_fluid = 1000 # kg / m3 (const.)
 
-    if fluid != "IPA":
-        raise ValueError(f"Fluid: {fluid} is NOT suported by this program!")
+        return cp_fluid, k_f, viscosity_fluid, rho_fluid
+    if fluid == "IPA70":
+        cp_fluid = 3.2e3 # J/kg-K
+        k_f = 0.2 # W/mK
+        viscosity_fluid = 3.0e-3 # Pa s
+        rho_fluid = 858 # kg/m3
+
+        return cp_fluid, k_f, viscosity_fluid, rho_fluid
+    
+    raise ValueError(f"Fluid: {fluid} is NOT suported by this program!")
 
 
 def f_chruch(Re, Dh, E):
@@ -283,4 +264,47 @@ def f_chruch(Re, Dh, E):
 
     return f
 
+#func to vary viscosity of coolant
+def viscosity_wt_temp(fluid, T):
+    #Coolant dynamic viscosity as func of temp
+
+    if fluid == "Water":
+        mu = 2.414e-5 * 10**(247.8/(T - 140))
+
+    else:
+        mu_ref, B = {"IPA": (2.4e-3, 2770.0), "IPA70": (3.0e-3, 2800.0)}[fluid]
+        mu = mu_ref * np.exp(B*(1/T - 1/293.15))
+
+    return max(mu,2e-4) 
+
+#Sat temps
+def T_sat_coolant(P, Tc=508.3, Pc=4.764e6, omega=0.665):
+    """
+    Saturation (boiling) temperature [K] of the coolant at pressure P [Pa].
+
+    Lee-Kesler vapor-pressure correlation with isopropanol's critical constants
+    (Tc = 508.3 K, Pc = 4.764 MPa, acentric factor 0.665). For IPA/water mixtures this is
+    the conservative choice: IPA is the lower-boiling component, and the 70/30 mixture's
+    bubble point sits close to pure IPA's (the IPA-water azeotrope is at 87 wt% IPA).
+    Above the critical pressure there's no boiling in the usual sense; Tc is returned.
+    Check: 1 atm -> ~355 K (IPA boils at 355.4 K).
+    """
+    if P >= Pc:
+        return Tc
+
+    def ln_pr(T):
+        Tr = T / Tc
+        f0 = 5.92714 - 6.09648/Tr - 1.28862*np.log(Tr) + 0.169347*Tr**6
+        f1 = 15.2518 - 15.6875/Tr - 13.4721*np.log(Tr) + 0.43577*Tr**6
+        return f0 + omega*f1
+
+    lo, hi = 200.0, Tc
+    target = np.log(P / Pc)
+    for _ in range(60):
+        mid = 0.5*(lo + hi)
+        if ln_pr(mid) < target:
+            lo = mid
+        else:
+            hi = mid
+    return 0.5*(lo + hi)
     
