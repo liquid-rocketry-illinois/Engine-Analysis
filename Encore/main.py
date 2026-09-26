@@ -15,9 +15,9 @@ chamber_pressure = 464*psi_to_pa #Pa
 starting_fluid_pressure = 650*psi_to_pa #Pa
 
 CEA = CEA_numbers(chamber_pressure,ofratio,exit_pressure,m_dot)
-[eps,chamber_temp,cp,gamma,gamma2,gamma3,ISPU,ISP,exit_mach,Thrust,c_star] = CEA
+[eps,chamber_temp,cp,gamma,gamma2,gamma3,ISPU,ISP,exit_mach,Thrust,c_star,MW_chamber,Y_chamber] = CEA
 cp = cp*1000 #convert to J/kg K
-R_spec = (cp*(gamma-1))/gamma #j/kg K
+R_spec = 8314.46/MW_chamber #j/kg K
 L_star = 1.2 #m
 
 # Channel FLuid - only used in heat transfer calcs not chamber design. Mdot still controlled 
@@ -29,8 +29,9 @@ t_BW= 0.0015875 #TRUST
 contour_file_name="engine_contour.csv"
 fin_width=0.5/1000 #m 
 h_c = 0.001#m 
-M= [0.05, 0.36, 0.29, 0.01, 0.05, 0.24]
+M = Y_chamber
 T_inf_0= 300 #K
+#ADD INJECTOR STIFFNESS
 
 ##Design Inputs
 theta_n_deg = 23 #deg from rao tables

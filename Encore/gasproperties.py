@@ -24,6 +24,7 @@ iteration) would be needlessly slow.
  
 _SPECIES_ORDER = ["CO", "CO2", "H2O", "O", "OH", "O2"]
 _gas = ct.Solution("gri30.yaml")
+_SPECIES_SET = set(_gas.species_names)
  
  
 def _set_state(M, T, P):
@@ -34,7 +35,10 @@ def _set_state(M, T, P):
     so this is fine as long as M itself is reasonably close to a real
     combustion product mixture (dominant species included).
     """
-    y = dict(zip(_SPECIES_ORDER, M))
+    if isinstance(M, dict):
+        y = {sp: Y for sp, Y in M.items() if sp in _SPECIES_SET}
+    else:
+        y = dict(zip(_SPECIES_ORDER, M))
     _gas.TPY = T, P, y
  
  

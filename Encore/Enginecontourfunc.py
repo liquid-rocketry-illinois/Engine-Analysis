@@ -250,8 +250,6 @@ card = """
 add_new_fuel('IPA70', card)
 
 def CEA_numbers(p_c,r_of,p_e,mdot):
-
-
     rcea = CEA_Obj(oxName = 'LOX',fuelName = 'IPA70',cstar_units='m/s',pressure_units='Pa',temperature_units='K',sonic_velocity_units='m/s',specific_heat_units='kJ/kg-K')
     eps = rcea.get_eps_at_PcOvPe(Pc=p_c,MR=r_of,PcOvPe=p_c/p_e)
     print(f'Expansion Ratio {eps}')
@@ -273,8 +271,15 @@ def CEA_numbers(p_c,r_of,p_e,mdot):
     print(f'Thrust {Thrust} N')
     cstar = rcea.get_Cstar(p_c, r_of)
     print(f'Cstar {cstar}')
+    MW_chamber = rcea.get_Chamber_MolWt_gamma(Pc=p_c, MR=r_of, eps=eps)[0]
+    print(f'MW Chamber {MW_chamber} lbm/lbmole')
+    # Chamber gas composition (equilibrium, mass fractions) for gasproperties.py.
+    # CEA lists each species as [injector, chamber, throat, exit]; take chamber. Strip CEA's '*'.
+    _, mass_fracs = rcea.get_SpeciesMassFractions(Pc=p_c, MR=r_of, eps=eps, frozen=0, min_fraction=5e-5)
+    Y_chamber = {sp.strip('*'): float(v[1]) for sp, v in mass_fracs.items()}
+    print(f'Chamber mass fractions {Y_chamber}')
 
-    return([eps,t_c,Cp,gamma,gamma2,gamma3,ISPU,ISP,M_e,Thrust,cstar])
+    return([eps,t_c,Cp,gamma,gamma2,gamma3,ISPU,ISP,M_e,Thrust,cstar,MW_chamber,Y_chamber])
 
 ##Engine Channel Func
 """

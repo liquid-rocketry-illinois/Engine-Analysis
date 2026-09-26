@@ -28,16 +28,15 @@ Bottom wall thickness remains constant over x
 
 def calculate_geometry(A, x, n_channels, wall_th, fin_width):
     dx = x[1] - x[0]
-    A_star_index = np.argmin(A)
     r = np.sqrt(A/np.pi)
     outer_circumference = 2*np.pi*(r + wall_th)
-
-    fin_pct_of_circumference = (n_channels * fin_width)/outer_circumference[A_star_index] 
     """
     Essentially, we have the "outer circumference" which is just the contour plus the wall thickness, and that length is split between channels and fins. The line above takes the minimum wall thickness and uses the circumference at the throat to find what percentage of that real estate is taken up by fins. The line below gives the thickness of a singular fin as a function of x.
     """
-    w_c = outer_circumference * (1-fin_pct_of_circumference) / n_channels
+    w_c = (outer_circumference - n_channels * fin_width) / n_channels
 
+    if np.any(w_c <= 0):
+        raise ValueError(f"{n_channels} fins of {fin_width*1e3:.2f} mm don't fit around the throat - reduce n_channels or fin_width")
     P_fin = 2*dx + 2*fin_width
     Ac_fin = dx*fin_width
     

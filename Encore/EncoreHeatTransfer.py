@@ -39,7 +39,7 @@ The csv file is a CONSTANT DX file showing radius vs x as defined by the contour
  
 class Engine:
     def __init__(self, n_channels, c_star, t_BW, P0, T0, contour_file_name,
-                 fin_width, h_c, gamma, R, M, T_inf_0, OF, coolant, P_chan_0):
+                 fin_width, h_c, gamma, R, M, T_inf_0, OF, coolant, P_chan_0,inj_stiffness=0.20):
         self.n_channels = n_channels            # number of channels
         self.c_star = c_star
         self.t_BW = t_BW                        # mm - bottom wall thickness
@@ -55,6 +55,7 @@ class Engine:
         self.OF = OF                            # OF - ox to fuel ratio by mass - make sure it is up to date with the CEA
         self.coolant = coolant                  # The coolant fluid that is run thru the channels (str) ex:"IPA"
         self.P_chan_0 = P_chan_0                # Starting pressure of the fluid in (Pa)
+        self.inj_stiffness = inj_stiffness      # required injector dP as a fraction of P0 (0.15-0.25 typical)
  
 ##Claude CSV overlay
 def overlay_contour_on_axes(axes, x, A):
@@ -113,9 +114,9 @@ def run_graphs(T1, T2, T3, T_inf, x,A=None):
  
 def run_section(A, Dt, Rc_throat, a, b, fin_width, t_BW, R, gamma, M, P0, T0, T1, T_inf, Mach, mdot, c_star, dx, L, n_channels, p_curr):
     #define gas constant per station
-    mu_gas = calculate_mu_gas(M, T1, P0)
-    k_gas = calculate_k_gas(M, T1, P0)
-    cp_gas = calculate_cp_gas(M, T1, P0)
+    mu_gas = calculate_mu_gas(M, T0, P0)
+    k_gas = calculate_k_gas(M, T0, P0)
+    cp_gas = calculate_cp_gas(M, T0, P0)
  
     #Define residual tolerance for T2 for iteration
     residual_tol = 1e-3
@@ -127,10 +128,11 @@ def run_section(A, Dt, Rc_throat, a, b, fin_width, t_BW, R, gamma, M, P0, T0, T1
     At = np.pi*rt**2
  
     u_fluid = calc_velocity(mdot, rho_fluid, a, b) #Fluid velocity in the channel m/s
+    mu_fluid = viscosity_wt_temp(coolant_name, T_inf) #Coolant viscosity at local bulk temp
  
     Pr = pran(cp_gas, mu_gas, k_gas) #Gas Prandtl number
  
-    h2 = hCoolant(viscosity_fluid,k_f,cp_fluid,rho_fluid,u_fluid,a,b,L) #Heat transfer coefficient from the base wall into the coolant
+    h2 = hCoolant(mu_fluid,k_f,cp_fluid,rho_fluid,u_fluid,a,b,L) #Heat transfer coefficient from the base wall into the coolant
     P = 0
     if (L <= dx):
         P = calculate_power(mdot, cp_gas, T1, Mach, gamma, R) #W calculating the power (kinetic + thermal) passing through the section
@@ -153,8 +155,9 @@ def run_section(A, Dt, Rc_throat, a, b, fin_width, t_BW, R, gamma, M, P0, T0, T1
  
         h1 = h_bartz(T2_guess, T0, gamma, Mach, Dt, mu_gas, cp_gas, Pr, P0, c_star, Rc_throat, At, A)
  
-        Rconv_1 = RthConv(h1, a+fin_width, dx)
-        R_bw = RthBW(kc, d,a, t_BW, dx, n_channels, fin_width)
+        pitch_hot = 2*np.pi*r/n_channels
+        Rconv_1 = RthConv(h1, pitch_hot, dx)
+        R_bw = RthBW(kc, r, t_BW, dx, n_channels)
         R_fin = RthFin(h2,kc,b,fin_width,dx)
         Rconv_2 = RthConv(h2, a, dx)
         R_tot = Rconv_1 + R_bw + 1/((1/R_fin)+(1/Rconv_2))
@@ -174,7 +177,7 @@ def run_section(A, Dt, Rc_throat, a, b, fin_width, t_BW, R, gamma, M, P0, T0, T1
     # pressure drop calculations 
     E_fric = 15e-6 # hard coded for now [m] 
     Dh = 4 * (a*b) / (2*(a+b)) # hydraliuc diameter 
-    fric = f_chruch(Re(rho_fluid, u_fluid, Dh, viscosity_fluid), Dh, E_fric)
+    fric = f_chruch(Re(rho_fluid, u_fluid, Dh, mu_fluid), Dh, E_fric)
     
     press_out = update_press(p_curr, fric, rho_fluid, u_fluid, dx, Dh)
 
@@ -183,7 +186,8 @@ def run_section(A, Dt, Rc_throat, a, b, fin_width, t_BW, R, gamma, M, P0, T0, T1
  
 def run_engine(engine):
     #Set global fluid props 
-    global cp_fluid, k_f, viscosity_fluid, rho_fluid
+    global cp_fluid, k_f, viscosity_fluid, rho_fluid, coolant_name
+    coolant_name = engine.coolant
     cp_fluid, k_f, viscosity_fluid, rho_fluid = get_fluid_props(engine.coolant)
 
     #Parsing the given contour and turning it into A(x)
@@ -229,5 +233,28 @@ def run_engine(engine):
     print("\n")
     print(f"Starting Fluid Pressure of: {P_chan[-1]*(1/6894.76)} psi")
     print(f"Total Pressure Drop In Each Channel: {(1/6894.76)*abs(P_chan[0] - P_chan[-1])} psi")
+    
+    # --- Check: can the coolant actually get into the chamber? ---
+    # P_chan[0] is the injector end (coolant flows from the nozzle exit toward the injector).
+    psi = 6894.76
+    P_inj_needed = engine.P0 * (1 + engine.inj_stiffness)
+    print(f"Coolant pressure at injector: {P_chan[0]/psi:.1f} psi  "
+          f"(chamber {engine.P0/psi:.1f} psi + {100*engine.inj_stiffness:.0f}% injector dP = {P_inj_needed/psi:.1f} psi needed)")
+    if P_chan[0] < engine.P0:
+        print(f"WARNING: coolant reaches the injector BELOW chamber pressure - it can't flow into the chamber. "
+              f"Raise P_chan_0 by at least {(P_inj_needed - P_chan[0])/psi:.0f} psi.")
+    elif P_chan[0] < P_inj_needed:
+        print(f"WARNING: injector dP is only {100*(P_chan[0]/engine.P0 - 1):.1f}% of chamber pressure "
+              f"(target {100*engine.inj_stiffness:.0f}%). Raise P_chan_0 by {(P_inj_needed - P_chan[0])/psi:.0f} psi.")
+
+      # --- Check: coolant-side wall vs. coolant boiling point ---
+    T_sat = np.array([T_sat_coolant(p) for p in P_chan])
+    boiling = T3 > T_sat
+    if boiling.any():
+        xs = x[boiling]
+        print(f"WARNING: T3 above coolant saturation temp at {boiling.sum()} of {len(x)} stations "
+              f"(x = {xs.min()*1000:.1f} to {xs.max()*1000:.1f} mm; worst by {np.max(T3 - T_sat):.0f} K)")
+    if (T_inf > T_sat).any():
+        print("WARNING: coolant BULK temperature exceeds saturation - bulk boiling in the channels.")
 
     run_graphs(T1, T2, T3, T_inf, x,A)
