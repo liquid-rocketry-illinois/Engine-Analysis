@@ -45,7 +45,6 @@ The csv file is a CONSTANT DX file showing radius vs x as defined by the contour
 class Engine:
     def __init__(self, n_channels, c_star, t_BW, P0, T0, contour_file_name,
                  fin_width, h_c, gamma, R, M, T_inf_0, OF, coolant, P_chan_0,inj_stiffness=0.20):
-                 fin_width, h_c, gamma, R, M, T_inf_0, OF, coolant):
         self.n_channels = n_channels            # number of channels
         self.c_star = c_star
         self.t_BW = t_BW                        # mm - bottom wall thickness
@@ -76,8 +75,14 @@ def overlay_contour_on_axes(axes, x, A):
         ax_r.spines["right"].set_visible(False)
 
 
-def run_graphs(T1, T2, T3, T_inf, x, A=None, T_sat=None):
-    """Plot each temperature profile on its own axes in a 2x2 grid."""
+def run_graphs(T1, T2, T3, T_inf, x, Q_fluid=None, P_chan=None, u_fluid=None, p_gas=None, A=None,
+               T_sat=None, OF=None, mdot=None, n_channels=None, h_c=None):
+    """Plot temperature, heat, pressure and velocity profiles on a 3x3 grid."""
+    psi = 6894.76
+    P_chan_psi    = P_chan / psi if P_chan is not None else None
+    P_chamber_psi = p_gas / psi if p_gas is not None else None
+    dP_chan_psi   = (P_chan - p_gas) / psi if (P_chan is not None and p_gas is not None) else None
+
     series = [
         (T1, "T1 - hot gas", "Temperature [K]"),
         (T2, "T2 - wall (gas side)", "Temperature [K]"),
@@ -97,7 +102,6 @@ def run_graphs(T1, T2, T3, T_inf, x, A=None, T_sat=None):
     print(f"T_inf - Coolant Max: {max(T_inf)} k")
 
     material_limit_K = 925
-    
 
     fig, axes = plt.subplots(3, 3, figsize=(14, 11), sharex=True)
 
@@ -112,8 +116,11 @@ def run_graphs(T1, T2, T3, T_inf, x, A=None, T_sat=None):
 
     line_limit = axes.flat[1].axhline(material_limit_K, color="red", linestyle="--", label="Material limit (925 K)")
     axes.flat[2].axhline(material_limit_K, color="red", linestyle="--")
-    line_boil = axes.flat[3].plot(x, T_sat, color="orange", linestyle="--", label="Coolant saturation temp (local pressure)")[0]
-    axes.flat[2].plot(x, T_sat, color="orange", linestyle="--")
+    handles = [line_limit]
+    if T_sat is not None:
+        line_boil = axes.flat[3].plot(x, T_sat, color="orange", linestyle="--", label="Coolant saturation temp (local pressure)")[0]
+        axes.flat[2].plot(x, T_sat, color="orange", linestyle="--")
+        handles.append(line_boil)
 
     if A is not None:
         overlay_contour_on_axes(axes, x, A)
@@ -136,7 +143,7 @@ def run_graphs(T1, T2, T3, T_inf, x, A=None, T_sat=None):
     if subtitle:
         title += f"\n{subtitle}"
     fig.suptitle(title)
-    fig.legend(handles=[line_limit, line_boil], loc="lower center", ncol=2,
+    fig.legend(handles=handles, loc="lower center", ncol=len(handles),
                bbox_to_anchor=(0.5, -0.02), frameon=False)
     fig.tight_layout()
     plt.show()
@@ -213,7 +220,7 @@ def run_section(A, Dt, Rc_throat, a, b, fin_width, t_BW, R, gamma, M, P0, T0, T1
     
     press_out = update_press(p_curr, fric, rho_fluid, u_fluid, dx, Dh)
 
-    return T2, T3, T_inf_next, Q_fluid, P, press_out, u_fluid
+    return T2, T3, T_inf_next, Q_fluid, press_out, u_fluid
  
  
 def run_engine(engine):
@@ -258,7 +265,7 @@ def run_engine(engine):
 
     for i in range(len(x)):
         L += dx
-        T2[-1-i], T3[-1-i], Tinf_next, Q_fluid, P, P_chan_next, u_fluid = run_section(A[-1 - i], chamber_geo["D_t"], chamber_geo["Rc_throat_up"], a[-1-i], engine.h_c, engine.fin_width, engine.t_BW, engine.R, engine.gamma, engine.M, engine.P0, engine.T0, T1[-1-i], T_inf[-1-i], Mach[-1-i], mdot_f_c, engine.c_star, dx, L, engine.n_channels, P_chan[-1-i])
+        T2[-1-i], T3[-1-i], Tinf_next, Q_fluid, P_chan_next, u_fluid = run_section(A[-1 - i], chamber_geo["D_t"], chamber_geo["Rc_throat_up"], a[-1-i], engine.h_c, engine.fin_width, engine.t_BW, engine.R, engine.gamma, engine.M, engine.P0, engine.T0, T1[-1-i], T_inf[-1-i], Mach[-1-i], mdot_f_c, engine.c_star, dx, L, engine.n_channels, P_chan[-1-i])
         if i < len(x)-1:
             T_inf[-2-i] = Tinf_next
             P_chan[-2-i] = P_chan_next 
@@ -268,13 +275,14 @@ def run_engine(engine):
         # output_power += P
     
     fluid_power = engine.n_channels*Q_fluid_total
+    cp_gas_0 = calculate_cp_gas(engine.M, engine.T0, engine.P0)
+    output_power = calculate_power(mdot, cp_gas_0, T1[-1], Mach[-1], engine.gamma, engine.R)
 
     # Solve for the real coolant inlet (starting) pressure, then shift the whole placeholder
     # trace up to it. channel_pressure_loss is the total frictional drop end-to-end and, per the
     # note above, is the same number no matter what P_chan_placeholder was set to.
     channel_pressure_loss = P_chan[-1] - P_chan[0]
-    injection_margin_pct = 0.20
-    starting_fluid_pressure = engine.P0 + engine.P0 * injection_margin_pct + channel_pressure_loss
+    starting_fluid_pressure = engine.P0 * (1 + engine.inj_stiffness) + channel_pressure_loss
     P_chan = P_chan + (starting_fluid_pressure - P_chan_placeholder)
 
     print(f"Power to Fluid =     {fluid_power/1000000:.4f} MW")
@@ -286,5 +294,15 @@ def run_engine(engine):
           f"(= chamber P + 20% margin + channel pressure loss)")
     print(f"Total Pressure Drop In Each Channel:  {channel_pressure_loss*(1/6894.76):.2f} psi")
 
-    run_graphs(T1, T2, T3, T_inf, x, Q_fluid_arr, P_chan, vel_arr, p_gas, A,
+        # --- Check: coolant-side wall vs. coolant boiling point (after P_chan is shifted to real values) ---
+    T_sat = np.array([T_sat_coolant(p) for p in P_chan])
+    boiling = T3 > T_sat
+    if boiling.any():
+        xs = x[boiling]
+        print(f"WARNING: T3 above coolant saturation temp at {boiling.sum()} of {len(x)} stations "
+              f"(x = {xs.min()*1000:.1f} to {xs.max()*1000:.1f} mm; worst by {np.max(T3 - T_sat):.0f} K)")
+    if (T_inf > T_sat).any():
+        print("WARNING: coolant BULK temperature exceeds saturation - bulk boiling in the channels.")
+
+    run_graphs(T1, T2, T3, T_inf, x, Q_fluid_arr, P_chan, vel_arr, p_gas, A, T_sat=T_sat,
                OF=engine.OF, mdot=mdot, n_channels=engine.n_channels, h_c=engine.h_c)
