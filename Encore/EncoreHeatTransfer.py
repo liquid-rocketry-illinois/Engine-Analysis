@@ -44,7 +44,7 @@ The csv file is a CONSTANT DX file showing radius vs x as defined by the contour
  
 class Engine:
     def __init__(self, n_channels, c_star, t_BW, P0, T0, contour_file_name,
-                 fin_width, h_c, gamma, R, M, T_inf_0, OF, coolant, P_chan_0,inj_stiffness=0.20):
+                 fin_width, h_c, gamma, R, M, T_inf_0, OF, coolant,inj_stiffness=0.20):
         self.n_channels = n_channels            # number of channels
         self.c_star = c_star
         self.t_BW = t_BW                        # mm - bottom wall thickness
@@ -59,7 +59,6 @@ class Engine:
         self.T_inf_0 = T_inf_0                  # K - initial temperature of the coolant fluid
         self.OF = OF                            # OF - ox to fuel ratio by mass - make sure it is up to date with the CEA
         self.coolant = coolant                  # The coolant fluid that is run thru the channels (str) ex:"IPA"
-        self.P_chan_0 = P_chan_0                # Starting pressure of the fluid in (Pa)
         self.inj_stiffness = inj_stiffness      # required injector dP as a fraction of P0 (0.15-0.25 typical)
  
 ##Claude CSV overlay
@@ -88,7 +87,7 @@ def run_graphs(T1, T2, T3, T_inf, x, Q_fluid=None, P_chan=None, u_fluid=None, p_
         (T2, "T2 - wall (gas side)", "Temperature [K]"),
         (T3, "T3 - wall (coolant side)", "Temperature [K]"),
         (T_inf, "T_inf - coolant bulk", "Temperature [K]"),
-        (Q_fluid, "Heat transfer rate to fluid", "Q [W]"),
+        (Q_fluid, "Heat flux to fluid", "q [MW/m\u00b2]"),
         (dP_chan_psi, "Channel - chamber pressure diff", "\u0394P [psi]"),
         (P_chan_psi, "Channel pressure", "P [psi]"),
         (u_fluid, "Coolant velocity", "u [m/s]"),
@@ -269,10 +268,10 @@ def run_engine(engine):
         if i < len(x)-1:
             T_inf[-2-i] = Tinf_next
             P_chan[-2-i] = P_chan_next 
-        Q_fluid_arr[-1-i] = Q_fluid
+        pitch_hot = 2*np.pi*np.sqrt(A[-1-i]/np.pi) / engine.n_channels      # hot-wall width per channel [m]
+        Q_fluid_arr[-1-i] = Q_fluid / (pitch_hot * dx) / 1e6                  # heat flux [MW/m^2]
         vel_arr[-1-i] = u_fluid
         Q_fluid_total += Q_fluid
-        # output_power += P
     
     fluid_power = engine.n_channels*Q_fluid_total
     cp_gas_0 = calculate_cp_gas(engine.M, engine.T0, engine.P0)
@@ -290,8 +289,7 @@ def run_engine(engine):
     print(f"Pct power to fluid = {100*fluid_power/output_power:.4f} %") # FIX ME !!
     print("\n")
     print(f"Chamber Pressure:                    {engine.P0*(1/6894.76):.2f} psi")
-    print(f"Required Coolant Starting Pressure:   {starting_fluid_pressure*(1/6894.76):.2f} psi  "
-          f"(= chamber P + 20% margin + channel pressure loss)")
+    print(f"Required Coolant Starting Pressure:   {starting_fluid_pressure*(1/6894.76):.2f} psi  "f"(= chamber P + {100*engine.inj_stiffness:.0f}% injector dP + channel pressure loss)")
     print(f"Total Pressure Drop In Each Channel:  {channel_pressure_loss*(1/6894.76):.2f} psi")
 
         # --- Check: coolant-side wall vs. coolant boiling point (after P_chan is shifted to real values) ---

@@ -5,17 +5,19 @@ from contour_parser import *
 
 ##Useful english to SI conversions
 psi_to_pa = 6894.76
-units = "mm"
+in_to_m = 0.0254
+units = "mm" #for dxf only
 
 ##Sizing Params
 m_dot = 2 #kg/s
-ofratio = 1.2
+ofratio = 1
 exit_pressure = 101325 #Pa = 1atm
 chamber_pressure = 464*psi_to_pa #Pa
-starting_fluid_pressure = 650*psi_to_pa #Pa
 
+#calced CEA params
 CEA = CEA_numbers(chamber_pressure,ofratio,exit_pressure,m_dot)
 [eps,chamber_temp,cp,gamma,gamma2,gamma3,ISPU,ISP,exit_mach,Thrust,c_star,MW_chamber,Y_chamber] = CEA
+
 cp = cp*1000 #convert to J/kg K
 R_spec = 8314.46/MW_chamber #j/kg K
 L_star = 1.2 #m
@@ -24,14 +26,14 @@ L_star = 1.2 #m
 coolant_fluid = "IPA70"
 
 ##Regen Geo Params
-n_channels= 120
-t_BW= 0.0015875 #
+n_channels= 160
+t_BW= 0.001 #m
 contour_file_name="engine_contour.csv"
 fin_width=0.5/1000 #m 
 h_c = 0.001#m 
 M = Y_chamber
 T_inf_0= 300 #K
-#ADD INJECTOR STIFFNESS
+inj_stiffness = 0.20 #injector stiffness
 
 ##Design Inputs
 theta_n_deg = 23 #deg from rao tables
@@ -84,7 +86,7 @@ Encore = Engine(
     T_inf_0=T_inf_0,
     OF=ofratio,
     coolant = coolant_fluid,
-    P_chan_0= starting_fluid_pressure
+    inj_stiffness = inj_stiffness
 )
  
 run_engine(Encore)
