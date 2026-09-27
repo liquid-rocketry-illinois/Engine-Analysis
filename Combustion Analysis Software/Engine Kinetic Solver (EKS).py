@@ -7,14 +7,14 @@ import numpy as np
 from pathlib import Path
 
 # --- 1. Inputs ---
-p_chamber = 250  # PSI
+p_chamber = 464  # PSI
 p_ambient = 14.7 # PSI
-Target_Thrust = 2500 # Newtons
+Target_Thrust = 5000 # Newtons
 D_chamber = 3 # Inches
 D_chamber_m = D_chamber * 0.0254 # Meters
 round_val = 0.01  # Smallest tolerance on any part
 contraction = np.deg2rad(45) # Chamber contraction angle
-combustion_pct = 0.95  # Percentage of fuel combusted before throat
+combustion_pct = 0.90  # Percentage of fuel combusted before throat
 rough = 0.001 # Roughness for friction factor
 
 # Injector Geometry
@@ -37,7 +37,7 @@ oxidizer = 'O2:1.0'
 base_path = Path(__file__).parent
 yaml_file = base_path / "PROCI_alcohols.yaml"
 
-OF_sweep = np.linspace(1.0, 1.8, num=1) 
+OF_sweep = np.array([1.2]) 
 max_chamber_temp = 3000  # Kelvin
 
 # --- 2. Define Functions ---

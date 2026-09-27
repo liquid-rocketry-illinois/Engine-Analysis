@@ -2,7 +2,7 @@ from rocketcea.cea_obj import CEA_Obj, add_new_fuel
 import numpy as np
 
 # --- 1. Engine Geometry & Ambient Pressure ---
-Dt, De = 4, 6  #keep same units, otherwise dosen't matter
+Dt, De = 1.399, 2.4  #keep same units, otherwise dosen't matter
 At = np.pi * (Dt/2)**2
 Ae = np.pi * (De/2)**2
 eps = Ae / At
@@ -11,17 +11,17 @@ P_amb = 14.7   # Sea Level
 # --- 2. Propellant Setup ---
 ox = 'LOX'
 card = """
-        fuel C3H8O-2propanol C 3 H 8 O 1  wt%=70.0
+        fuel C3H8O-2propanol C 3 H 8 O 1  wt%=64.0
         h,cal=-65133.     t(k)=298.15   rho=0.786
-        fuel water H 2.0 O 1.0  wt%=30.0
+        fuel water H 2.0 O 1.0  wt%=36.0
         h,cal=-68308.  t(k)=298.15 rho,g/cc = 0.9998
         """
 add_new_fuel('IPA70', card)
 cea = CEA_Obj(oxName=ox, fuelName='IPA70')
 
 # --- 3. Run Analysis ---
-test_pressures = np.arange(200,750,step=50)
-of_ratios = np.arange(0.8,2,step=0.1)
+test_pressures = np.arange(200,400,step=1)
+of_ratios = np.arange(0.8,2,step=0.05)
 
 print(f"{'Pc(psi)':<7} | {'O/F':<4} | {'Tc(K)':<6} | {'Mode':<14} | {'m_dot(kg/s)':<11} | {'Thrust(lbf)':<11} | {'Thrust(kN)'}")
 print("-" * 100)
@@ -45,8 +45,8 @@ for pc in test_pressures:
         # Thrust Calculation
         thrust_lbf = isp_sl * mdot_Im
         thrust_kN = thrust_lbf * 0.00444822
-        
-        if " " in mode:
+
+        if 'Pexit' in mode:
             print(f"{pc:<7} | {of:<4.1f} | {tc_kelvin:<6.0f} | {mode:<14} | {mdot:<11.3f} | {thrust_lbf:<11.1f} | {thrust_kN:.3f}")
             
 print("-" * 100)
