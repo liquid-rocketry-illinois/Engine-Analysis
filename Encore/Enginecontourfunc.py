@@ -313,6 +313,16 @@ OUTPUTS
 fig, ax
 """
 
+def _channel_dims(engine, x):
+    """t_BW, fin_width, h_c [m] at every station: from the engine's profiles if it has them,
+    otherwise its plain constants."""
+    if hasattr(engine, "channel_profiles"):
+        p = engine.channel_profiles(x)
+        return p["t_BW"], p["fin_width"], p["h_c"]
+    n = len(x)
+    return np.full(n, engine.t_BW), np.full(n, engine.fin_width), np.full(n, engine.h_c)
+
+
 def plot_channel_cross_section(chamber_geo, engine, x_station=None, station_index=None, ax=None):
     x = np.asarray(chamber_geo["x"])
     A = np.asarray(chamber_geo["A"])
@@ -326,13 +336,16 @@ def plot_channel_cross_section(chamber_geo, engine, x_station=None, station_inde
     # Channel width depends on the throat's circumference split (see
     # geometric_functions.calculate_geometry), so the full array has to be
     # recomputed even though only one station is plotted.
-    w_c, P_fin, Ac_fin = calculate_geometry(A, x, engine.n_channels, engine.t_BW, engine.fin_width)
+    t_arr, fin_arr, h_arr = _channel_dims(engine, x)
+    w_c, P_fin, Ac_fin = calculate_geometry(A, x, engine.n_channels, t_arr, fin_arr)
 
+    t_BW    = t_arr[station_index]                # local wall thickness
+    h_c     = h_arr[station_index]                # local channel height
     r_hot   = np.sqrt(A[station_index] / np.pi)   # hot-gas-side bore radius
-    r_wall  = r_hot + engine.t_BW                 # inner radius of the channel band
-    r_outer = r_wall + engine.h_c                 # outer radius of the channel band
+    r_wall  = r_hot + t_BW                        # inner radius of the channel band
+    r_outer = r_wall + h_c                        # outer radius of the channel band
     a       = w_c[station_index]                  # channel width at this station
-    fin     = engine.fin_width
+    fin     = fin_arr[station_index]
     n       = engine.n_channels
 
     outer_circ      = 2 * np.pi * r_wall
@@ -348,19 +361,19 @@ def plot_channel_cross_section(chamber_geo, engine, x_station=None, station_inde
     ax.add_patch(mpatches.Circle((0, 0), r_hot, facecolor="#e07b39", edgecolor="none",
                                   alpha=0.55, zorder=1))
     # Bottom wall (solid material between bore and channels)
-    ax.add_patch(mpatches.Wedge((0, 0), r_wall, 0, 360, width=engine.t_BW,
+    ax.add_patch(mpatches.Wedge((0, 0), r_wall, 0, 360, width=t_BW,
                                  facecolor="#9a9a9a", edgecolor="none", zorder=2))
 
     # Channels and fins, alternating around the circumference
     theta = 0.0
     for _ in range(n):
         ax.add_patch(mpatches.Wedge((0, 0), r_outer, np.degrees(theta),
-                                     np.degrees(theta + dtheta_channel), width=engine.h_c,
+                                     np.degrees(theta + dtheta_channel), width=h_c,
                                      facecolor="#3f7fbf", edgecolor="white", linewidth=0.3, zorder=3))
         theta += dtheta_channel
 
         ax.add_patch(mpatches.Wedge((0, 0), r_outer, np.degrees(theta),
-                                     np.degrees(theta + dtheta_fin), width=engine.h_c,
+                                     np.degrees(theta + dtheta_fin), width=h_c,
                                      facecolor="#404040", edgecolor="white", linewidth=0.3, zorder=3))
         theta += dtheta_fin
 
@@ -372,7 +385,7 @@ def plot_channel_cross_section(chamber_geo, engine, x_station=None, station_inde
 
     handles = [
         mpatches.Patch(facecolor="#e07b39", alpha=0.55, label="Hot gas bore"),
-        mpatches.Patch(facecolor="#9a9a9a", label=f"Bottom wall  ({engine.t_BW*1000:.2f} mm)"),
+        mpatches.Patch(facecolor="#9a9a9a", label=f"Bottom wall  ({t_BW*1000:.2f} mm)"),
         mpatches.Patch(facecolor="#3f7fbf", label=f"Coolant channel  ({a*1000:.2f} mm wide)"),
         mpatches.Patch(facecolor="#404040", label=f"Fin  ({fin*1000:.2f} mm wide)"),
     ]
@@ -380,7 +393,7 @@ def plot_channel_cross_section(chamber_geo, engine, x_station=None, station_inde
 
     ax.set_title(
         f"Channel cross-section at x = {x[station_index]*1000:.1f} mm\n"
-        f"r_hot = {r_hot*1000:.2f} mm   n_channels = {n}   h_c = {engine.h_c*1000:.2f} mm   "
+        f"r_hot = {r_hot*1000:.2f} mm   n_channels = {n}   h_c = {h_c*1000:.2f} mm   "
         f"r_outer = {r_outer*1000:.2f} mm",
         fontsize=10,
     )
@@ -404,12 +417,13 @@ def plot_channel_cross_section_unrolled(chamber_geo, engine, x_station=None, sta
         else:
             station_index = int(np.argmin(np.abs(x - x_station)))
 
-    w_c, P_fin, Ac_fin = calculate_geometry(A, x, engine.n_channels, engine.t_BW, engine.fin_width)
+    t_arr, fin_arr, h_arr = _channel_dims(engine, x)
+    w_c, P_fin, Ac_fin = calculate_geometry(A, x, engine.n_channels, t_arr, fin_arr)
 
     a   = w_c[station_index] * 1000   # mm
-    fin = engine.fin_width * 1000     # mm
-    b   = engine.h_c * 1000           # mm
-    t   = engine.t_BW * 1000          # mm
+    fin = fin_arr[station_index] * 1000   # mm
+    b   = h_arr[station_index] * 1000     # mm
+    t   = t_arr[station_index] * 1000     # mm
 
     if ax is None:
         fig, ax = plt.subplots(figsize=(8, 4))

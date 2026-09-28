@@ -7,9 +7,10 @@ INPUTS
 ----------
 A, x            : equal-length sequences - area [m^2] at each axial station [m]
 n_channels      : the total number of channels (radially)
-wall_th         : Thickness of the bottom wall (from hot gas to coolant) [m]
-h_c             : channel height [m]
-fin_width       : the fin width - should be found from DFM for 3D printing [m]
+wall_th         : Thickness of the bottom wall (from hot gas to coolant) [m] - a scalar, or an
+                  array with one value per station
+fin_width       : the fin width - should be found from DFM for 3D printing [m] - a scalar, or an
+                  array with one value per station
 
 OUTPUTS
 -------
@@ -23,20 +24,24 @@ ASSUMPTIONS
 -----------
 Channels modeled as rectangular
 n_channels remains constant over x
-Bottom wall thickness remains constant over x
 """
 
 def calculate_geometry(A, x, n_channels, wall_th, fin_width):
     dx = x[1] - x[0]
+    A = np.asarray(A, float)
     r = np.sqrt(A/np.pi)
+    wall_th = np.broadcast_to(np.asarray(wall_th, float), r.shape)
+    fin_width = np.broadcast_to(np.asarray(fin_width, float), r.shape)
     outer_circumference = 2*np.pi*(r + wall_th)
     """
-    Essentially, we have the "outer circumference" which is just the contour plus the wall thickness, and that length is split between channels and fins. The line above takes the minimum wall thickness and uses the circumference at the throat to find what percentage of that real estate is taken up by fins. The line below gives the thickness of a singular fin as a function of x.
+    Essentially, we have the "outer circumference" which is just the contour plus the local wall thickness, and that length is split between channels and fins. Whatever the fins (of local width fin_width) don't take up is shared equally by the channels, which gives the channel width as a function of x.
     """
     w_c = (outer_circumference - n_channels * fin_width) / n_channels
 
     if np.any(w_c <= 0):
-        raise ValueError(f"{n_channels} fins of {fin_width*1e3:.2f} mm don't fit around the throat - reduce n_channels or fin_width")
+        i = int(np.argmin(w_c))
+        raise ValueError(f"{n_channels} fins of {fin_width[i]*1e3:.2f} mm don't fit around the circumference at "
+                         f"x = {np.asarray(x)[i]*1e3:.1f} mm - reduce n_channels or fin_width, or raise the wall thickness there")
     P_fin = 2*dx + 2*fin_width
     Ac_fin = dx*fin_width
     

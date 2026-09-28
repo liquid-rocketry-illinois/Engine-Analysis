@@ -52,14 +52,14 @@ just the first station
 CONTOUR_FILE = "engine_contour.csv"
 N_CHANNELS = 80
 
-MIN_WALL_THICKNESS_M = 0.4/1000 #m
+MIN_WALL_THICKNESS_M = 0.00075
 MIN_CHANNEL_WIDTH_M = None       # e.g. 0.0006 for a DFM limit, None to skip
 
 ZONE_VALUES_M = {
     #               chamber   throat    exit
-    "t_BW":      {"chamber": 1/1000, "throat": 0.5/1000, "exit": 0.55/1000},
-    "fin_width": {"chamber": 1/1000, "throat": 0.5/1000, "exit": 0.5/1000},
-    "h_c":       {"chamber": 1/1000, "throat": 1.25/1000, "exit": 1/1000},
+    "t_BW":      {"chamber": 0.0013, "throat": 0.0010, "exit": 0.0011},
+    "fin_width": {"chamber": 0.0008, "throat": 0.0005, "exit": 0.0005},
+    "h_c":       {"chamber": 0.0020, "throat": 0.0015, "exit": 0.0018},
 }
 
 OUTPUT_DIR = "channel_csvs"
@@ -79,6 +79,34 @@ LABELS = {
     "h_c": "Channel height h_c",
     "a": "Channel width a (derived)",
 }
+
+
+def load_profile(spec, x, name="profile"):
+    """A per-station array [m] on the stations `x`, from either a constant or a generated csv.
+
+    spec : a number (constant along the engine) or the path to a two-column csv (x, value) as
+           written by write_csvs. The csv is interpolated onto `x`, so it does not have to be on
+           the same grid, but it does have to cover the whole span of `x`.
+    """
+    x = np.asarray(x, float)
+    if isinstance(spec, (int, float, np.integer, np.floating)):
+        vals = np.full(len(x), float(spec))
+    else:
+        df = pd.read_csv(spec)
+        if df.shape[1] < 2:
+            raise ValueError(f"{name}: {spec} needs two columns (x, value)")
+        xs, vs = df.iloc[:, 0].to_numpy(float), df.iloc[:, 1].to_numpy(float)
+        order = np.argsort(xs)
+        xs, vs = xs[order], vs[order]
+        tol = 1e-9 + 1e-6 * abs(xs[-1] - xs[0])
+        if x.min() < xs[0] - tol or x.max() > xs[-1] + tol:
+            raise ValueError(f"{name}: {spec} spans x = {xs[0]:.5f}..{xs[-1]:.5f} m but the contour "
+                             f"spans {x.min():.5f}..{x.max():.5f} m - regenerate it for this contour")
+        vals = np.interp(x, xs, vs)
+
+    if not np.all(np.isfinite(vals)) or np.any(vals <= 0):
+        raise ValueError(f"{name}: values must be finite and positive (min {vals.min():.3e} m)")
+    return vals
 
 
 def zone_profile(x, x_conv, x_throat, v_chamber, v_throat, v_exit):
