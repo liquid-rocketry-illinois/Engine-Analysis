@@ -16,7 +16,7 @@ units = "mm" #for dxf only
 ##Sizing Params
 m_dot = 2 #kg/s
 ofratio = 1
-eta_c_star = 0.90 #C* efficiency used for throat sizing 
+eta_c_star = 0.9 #C* efficiency used for throat sizing 
 exit_pressure = 101325 #Pa = 1atm
 ambient_pressure = 101325 #Pa = 1atm
 chamber_pressure = 464*psi_to_pa #Pa
@@ -126,12 +126,12 @@ Encore = Engine(
 run_engine(Encore)
 
 ##Crossection Plot
-# chamber_geo = parse_contour("engine_contour.csv")
+chamber_geo = parse_contour("engine_contour.csv")
 
-# plot_channel_cross_section(chamber_geo, Encore)            # defaults to the throat station
-# plt.show()
+plot_channel_cross_section(chamber_geo, Encore)            # defaults to the throat station
+plt.show()
 
-# plot_channel_cross_section(chamber_geo, Encore, x_station=0.0)     # or slice at a specific x [m]
-# plt.show()
-# plot_channel_cross_section_unrolled(chamber_geo, Encore)           # flat, dimensioned strip view
-# plt.show()
+plot_channel_cross_section(chamber_geo, Encore, x_station=0.0)     # or slice at a specific x [m]
+plt.show()
+plot_channel_cross_section_unrolled(chamber_geo, Encore)           # flat, dimensioned strip view
+plt.show()
