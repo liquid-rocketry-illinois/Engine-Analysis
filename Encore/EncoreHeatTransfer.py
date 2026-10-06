@@ -73,8 +73,8 @@ BOUND_COLOR = "gray"
 
 class Engine:
     def __init__(self, n_channels, c_star, t_BW, P0, T0, contour_file_name,
-                 fin_width, h_c, gamma, R, M, T_inf_0, OF, coolant,inj_stiffness=0.20,
-                 min_wall_thickness=None):
+             fin_width, h_c, gamma, R, M, T_inf_0, OF, coolant, inj_stiffness=0.20,
+             min_wall_thickness=None, mdot_drops=None):
         self.n_channels = n_channels            # number of channels
         self.c_star = c_star
         self.t_BW = t_BW                        # m or csv path - bottom wall thickness
@@ -91,6 +91,7 @@ class Engine:
         self.coolant = coolant                  # The coolant fluid that is run thru the channels (str) ex:"IPA"
         self.inj_stiffness = inj_stiffness      # required injector dP as a fraction of P0 (0.15-0.25 typical)
         self.min_wall_thickness = min_wall_thickness  # m - hard floor on t_BW, None to skip
+        self.mdot_drops = mdot_drops if mdot_drops is not None else [] #mdot_drops: optional list of (x [m], drop [kg/s per channel]) - at the station nearest each x,the coolant flow in every channel is reduced by `drop`
 
     def channel_profiles(self, x):
         """t_BW, fin_width and h_c [m] at every station x, whether they were given as constants or csvs."""
@@ -288,7 +289,10 @@ def run_section(A, Dt, Rc_throat, a, b, fin_width, t_BW, R, gamma, M, P0, T0, T1
 
 
 def _march_channel(engine, chamber_geo, x, A, dx, a, h_c_arr, fin_arr, t_BW_arr,
-                   Mach, T1, mdot_f_c, nu_scale, bartz_scale):
+                   Mach, T1, mdot_f_c, nu_scale, bartz_scale, drop_at=None):
+
+    drop_at = drop_at or {}
+
     """Marches the coolant from the exit back to the injector for ONE (nu_scale, bartz_scale) pair."""
     T2 = np.ones(len(x)) * engine.T0
     T3 = np.ones(len(x)) * engine.T0
@@ -305,13 +309,22 @@ def _march_channel(engine, chamber_geo, x, A, dx, a, h_c_arr, fin_arr, t_BW_arr,
     Q_fluid_arr = np.zeros(len(x))   # heat flux to fluid at each station [MW/m^2]
     vel_arr = np.zeros(len(x))       # coolant velocity at each station [m/s]
 
+    mdot_local = mdot_f_c                 # per-channel coolant flow, starts at the full value
+    mdot_arr = np.zeros(len(x))           # per-channel flow at each station [kg/s]
+
     for i in range(len(x)):
         L += dx
-        T2[-1-i], T3[-1-i], Tinf_next, Q_fluid, P_chan_next, u_fluid = run_section(
-            A[-1 - i], chamber_geo["D_t"], chamber_geo["Rc_throat_up"], a[-1-i], h_c_arr[-1-i],
-            fin_arr[-1-i], t_BW_arr[-1-i], engine.R, engine.gamma, engine.M, engine.P0, engine.T0,
-            T1[-1-i], T_inf[-1-i], Mach[-1-i], mdot_f_c, engine.c_star, dx, L, engine.n_channels,
-            P_chan[-1-i], nu_scale=nu_scale, bartz_scale=bartz_scale)
+        idx = len(x) - 1 - i
+        if idx in drop_at:
+            mdot_local -= drop_at[idx]
+            if mdot_local <= 0:
+                raise ValueError(f"Coolant drops remove all flow by x = {x[idx]*1e3:.1f} mm")
+        mdot_arr[idx] = mdot_local
+        T2[idx], T3[idx], Tinf_next, Q_fluid, P_chan_next, u_fluid = run_section(
+            A[idx], chamber_geo["D_t"], chamber_geo["Rc_throat_up"], a[idx], h_c_arr[idx],
+            fin_arr[idx], t_BW_arr[idx], engine.R, engine.gamma, engine.M, engine.P0, engine.T0,
+            T1[idx], T_inf[idx], Mach[idx], mdot_local, engine.c_star, dx, L, engine.n_channels,
+            P_chan[idx], nu_scale=nu_scale, bartz_scale=bartz_scale)
         if i < len(x)-1:
             T_inf[-2-i] = Tinf_next
             P_chan[-2-i] = P_chan_next
@@ -332,7 +345,8 @@ def _march_channel(engine, chamber_geo, x, A, dx, a, h_c_arr, fin_arr, t_BW_arr,
     return {"T1": np.asarray(T1), "T2": T2, "T3": T3, "T_inf": T_inf, "Q_fluid": Q_fluid_arr,
             "P_chan": P_chan, "u_fluid": vel_arr, "fluid_power": fluid_power,
             "channel_pressure_loss": channel_pressure_loss,
-            "starting_fluid_pressure": starting_fluid_pressure}
+            "starting_fluid_pressure": starting_fluid_pressure,
+            "mdot_chan": mdot_arr}
 
 
 def run_engine(engine):
@@ -363,6 +377,14 @@ def run_engine(engine):
     mdot_f = mdot / (OF + 1)
     mdot_f_c = mdot_f / engine.n_channels
 
+    # map each requested drop to the nearest station index (drops landing on the same station add up)
+    drop_at = {}
+    for x_drop, drop in engine.mdot_drops:
+        idx = int(np.argmin(np.abs(x - x_drop)))
+        drop_at[idx] = drop_at.get(idx, 0.0) + drop
+        print(f"Coolant drop of {drop*1e3:.3f} g/s per channel requested at x = {x_drop*1e3:.1f} mm "
+              f"-> applied at station x = {x[idx]*1e3:.1f} mm (index {idx})")
+
     a, P_fin, Ac_fin = calculate_geometry(A, x, engine.n_channels, t_BW_arr, fin_arr)  # a = derived channel width
 
     T1 = [r[5] for r in res]
@@ -375,7 +397,7 @@ def run_engine(engine):
     for name in ("worst", "nominal", "best"):
         s = CASES[name]
         results[name] = _march_channel(engine, chamber_geo, x, A, dx, a, h_c_arr, fin_arr, t_BW_arr,
-                                       Mach, T1, mdot_f_c, s["nu_scale"], s["bartz_scale"])
+                                       Mach, T1, mdot_f_c, s["nu_scale"], s["bartz_scale"], drop_at)
 
     psi = 6894.76
     print(f"Chamber Pressure:  {engine.P0/psi:.2f} psi")
