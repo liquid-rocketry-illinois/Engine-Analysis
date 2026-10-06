@@ -1,8 +1,12 @@
 ###Running Script
+import os
 import matplotlib.pyplot as plt
 from Enginecontourfunc import *
 from contour_parser import *
 from EncoreHeatTransfer import Engine, run_engine
+import channel_dims
+
+here = os.path.dirname(os.path.abspath(__file__))
 
 ##Useful english to SI conversions
 psi_to_pa = 6894.76
@@ -11,8 +15,8 @@ units = "mm" #for dxf only
 
 ##Sizing Params
 m_dot = 2 #kg/s
-ofratio = 1.2
-eta_c_star = 0.9 #C* efficiency used for throat sizing 
+ofratio = 1
+eta_c_star = 0.90 #C* efficiency used for throat sizing 
 exit_pressure = 101325 #Pa = 1atm
 ambient_pressure = 101325 #Pa = 1atm
 chamber_pressure = 464*psi_to_pa #Pa
@@ -25,18 +29,33 @@ cp = cp*1000 #convert to J/kg K
 R_spec = 8314.46/MW_chamber #j/kg K
 L_star = 1.2 #m
 
-# Channel FLuid - only used in heat transfer calcs not chamber design. Mdot still controlled 
+# Channel FLuid - NO LONGER USED
 coolant_fluid = "IPA70"
 
 ##Regen Geo Params
-n_channels= 100
-t_BW= 0.00075 #m
+n_channels= 80
 contour_file_name="engine_contour.csv"
-fin_width=0.5/1000 #m throat
-h_c = 0.0002#m 
+
+# Wall thickness, fin width and channel height vary along the engine (all in m): constant along the
+# chamber barrel, linear down to the throat value where the wall starts to converge, then linear
+# out to the exit value. Channel width is NOT an input - it is derived from the circumference:
+# n_channels*(a + fin_width) = 2*pi*(r + t_BW). See channel_dimensions.py
+min_wall_thickness = 0.4/1000 #m - hard floor, an error is raised if t_BW goes below it anywhere
+channel_zone_values = {
+    #               chamber   throat    exit
+    "t_BW":      {"chamber": 0.6/1000, "throat": 0.5/1000, "exit": 0.6/1000},
+    "fin_width": {"chamber": 0.55/1000, "throat": 0.5/1000, "exit": 0.55/1000}, #min per DFM
+    "h_c":       {"chamber": 1/1000, "throat": 1.5/1000, "exit": 2/1000},
+}
+channel_csv_dir = os.path.join(here, "channel_csvs")
 M = Y_chamber
 T_inf_0= 300 #K
 inj_stiffness = 0.20 #injector stiffness
+
+#Film Cooling Inputs - Only analyize the channel with a film cooling hole
+
+mdot_drops = [(-0.05, 0.0), # (x location [m], coolant removed per channel [kg/s])
+              (0.00,  0.00)] # Just example values for now 
 
 ##Design Inputs
 theta_n_deg = 23 #deg from rao tables
@@ -83,24 +102,31 @@ export_csv(x, y, filepath="engine_contour.csv")
 #DXF
 export_dxf_analytic(info, info["x_chamber_start"], conv_half_angle_deg, theta_n_deg, mirror=False, units="mm")
 
+###Regen channel dimension profiles: validates the numbers, writes one csv per dimension and plots them
+channel_dims.generate("engine_contour.csv", n_channels=n_channels, zone_values_m=channel_zone_values,
+                            min_wall_m=min_wall_thickness, out_dir=channel_csv_dir, plot=True)
+plt.show()
+
 ###Heat Transfer Stuff Here
 #Class
 Encore = Engine(
     n_channels=n_channels,
     c_star=c_star,
-    t_BW=t_BW,
+    t_BW=os.path.join(channel_csv_dir, "t_BW.csv"),
     P0=chamber_pressure,
     T0=chamber_temp,
     contour_file_name="engine_contour.csv",
-    fin_width=fin_width,
-    h_c=h_c,
+    fin_width=os.path.join(channel_csv_dir, "fin_width.csv"),
+    h_c=os.path.join(channel_csv_dir, "channel_height.csv"),
     gamma=gamma,
     R=R_spec,
     M=M,
     T_inf_0=T_inf_0,
     OF=ofratio,
-    coolant = coolant_fluid,
-    inj_stiffness = inj_stiffness
+    coolant=coolant_fluid,
+    inj_stiffness = inj_stiffness,
+    min_wall_thickness = min_wall_thickness,
+    mdot_drops = mdot_drops
 )
  
 run_engine(Encore)

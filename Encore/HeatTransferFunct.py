@@ -206,6 +206,7 @@ def hCoolant(mu, kf, cp, rho, v, a, b, L):
 
     return Nu * kf/Dh
 
+# NO LONGER USED !!!!!!!!
 def get_fluid_props(fluid):
     """
     Populates constant fluid properties.
@@ -228,7 +229,6 @@ def get_fluid_props(fluid):
         k_f = 0.13 # W / m K
         viscosity_fluid = 2.4e-3 # Pa s
         rho_fluid = 785 # kg / m3 (const.)
-
         return cp_fluid, k_f, viscosity_fluid, rho_fluid
 
     if fluid == "Water":
@@ -264,7 +264,7 @@ def f_chruch(Re, Dh, E):
 
     return f
 
-#func to vary viscosity of coolant
+#func to vary viscosity of coolant - NO LONGER USED !!!!!!!
 def viscosity_wt_temp(fluid, T):
     #Coolant dynamic viscosity as func of temp
 
@@ -307,4 +307,25 @@ def T_sat_coolant(P, Tc=508.3, Pc=4.764e6, omega=0.665):
         else:
             hi = mid
     return 0.5*(lo + hi)
-    
+
+
+# ---- 70% IPA / 30% water coolant: temperature-dependent properties (T in K) ----
+K_COOLANT = 0.14  # W/m-K, held constant
+
+def rho_ipa70(T):
+    return -0.853*T + 1122                                   # kg/m^3
+
+def cp_ipa70(T):
+    return 5639 - 19.4*T + 0.0421*T**2                       # J/kg-K
+
+# ---- 70% IPA viscosity: Andrade fit  mu = A*exp(B/T)  to measured data ----
+_MU_DATA = np.array([3.59e-3, 2.97e-3, 2.48e-3, 2.10e-3, 1.80e-3,
+                     1.55e-3, 1.35e-3, 1.19e-3, 1.05e-3])            # Pa-s
+_T_DATA  = np.array([293.15, 298.15, 303.15, 308.15, 313.15,
+                     318.15, 323.15, 328.15, 333.15])                # K
+_B, _lnA = np.polyfit(1.0/_T_DATA, np.log(_MU_DATA), 1)              # ln(mu) = ln(A) + B/T
+_A = np.exp(_lnA)
+
+def mu_ipa70(T):
+    mu = _A*np.exp(_B/T)
+    return max(mu, 2e-4)   # same floor as before

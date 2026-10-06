@@ -219,6 +219,12 @@ def run_section(A, Dt, Rc_throat, a, b, fin_width, t_BW, R, gamma, M, P0, T0, T1
     k_gas = calculate_k_gas(M, T0, P0)
     cp_gas = calculate_cp_gas(M, T0, P0)
 
+    # varibale fluid properties 
+    rho_fluid = rho_ipa70(T_inf)
+    cp_fluid  = cp_ipa70(T_inf)
+    mu_fluid  = mu_ipa70(T_inf)
+    u_fluid = calc_velocity(mdot, rho_fluid, a, b)
+
     #Define residual tolerance for T2 for iteration
     residual_tol = 1e-3
 
@@ -228,8 +234,8 @@ def run_section(A, Dt, Rc_throat, a, b, fin_width, t_BW, R, gamma, M, P0, T0, T1
     rt = Dt/2
     At = np.pi*rt**2
 
-    u_fluid = calc_velocity(mdot, rho_fluid, a, b) #Fluid velocity in the channel m/s
-    mu_fluid = viscosity_wt_temp(coolant_name, T_inf) #Coolant viscosity at local bulk temp
+    #u_fluid = calc_velocity(mdot, rho_fluid, a, b) #Fluid velocity in the channel m/s
+    #mu_fluid = viscosity_wt_temp(coolant_name, T_inf) #Coolant viscosity at local bulk temp
 
     Pr = pran(cp_gas, mu_gas, k_gas) #Gas Prandtl number
 
@@ -351,9 +357,8 @@ def _march_channel(engine, chamber_geo, x, A, dx, a, h_c_arr, fin_arr, t_BW_arr,
 
 def run_engine(engine):
     #Set global fluid props
-    global cp_fluid, k_f, viscosity_fluid, rho_fluid, coolant_name
-    coolant_name = engine.coolant
-    cp_fluid, k_f, viscosity_fluid, rho_fluid = get_fluid_props(engine.coolant)
+    global k_f
+    k_f = K_COOLANT
 
     #Parsing the given contour and turning it into A(x)
     here = os.path.dirname(os.path.abspath(__file__))
