@@ -16,7 +16,7 @@ units = "mm" #for dxf only
 ##Sizing Params
 m_dot = 2 #kg/s
 ofratio = 1
-eta_c_star = 0.90 #C* efficiency used for throat sizing 
+eta_c_star = 0.90 #C* efficiency used for throat sizing
 exit_pressure = 101325 #Pa = 1atm
 ambient_pressure = 101325 #Pa = 1atm
 chamber_pressure = 464*psi_to_pa #Pa
@@ -52,10 +52,15 @@ M = Y_chamber
 T_inf_0= 300 #K
 inj_stiffness = 0.20 #injector stiffness
 
+##Axial conduction solver inputs (see axial_conduction.py)
+axial_conduction = True #True: solve with axial conduction in the wall, False: axially insulated baseline only
+axial_max_iter = 100 #max iterations of the axial conduction fixed point iteration
+axial_tol = 1e-6 #convergence tolerance, applied to BOTH residual norms: r1 [W] (wall node energy balance) and r2 [K] (coolant march)
+
 #Film Cooling Inputs - Only analyize the channel with a film cooling hole
 
 mdot_drops = [(-0.05, 0.0), # (x location [m], coolant removed per channel [kg/s])
-              (0.00,  0.00)] # Just example values for now 
+              (0.00,  0.00)] # Just example values for now
 
 ##Design Inputs
 theta_n_deg = 23 #deg from rao tables
@@ -96,7 +101,7 @@ print(f"Sea-level Isp: {sea_level_isp:.2f} s")
 fig = plot_full_contour(x, y, info)
 plt.show()
 
-#csv 
+#csv
 export_csv(x, y, filepath="engine_contour.csv")
 
 #DXF
@@ -126,9 +131,12 @@ Encore = Engine(
     coolant=coolant_fluid,
     inj_stiffness = inj_stiffness,
     min_wall_thickness = min_wall_thickness,
-    mdot_drops = mdot_drops
+    mdot_drops = mdot_drops,
+    axial_conduction = axial_conduction,
+    axial_max_iter = axial_max_iter,
+    axial_tol = axial_tol
 )
- 
+
 run_engine(Encore)
 
 ##Crossection Plot

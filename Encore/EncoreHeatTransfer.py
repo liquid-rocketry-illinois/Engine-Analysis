@@ -2,15 +2,23 @@ import numpy as np
 import os
 import sys
 from contour_parser import parse_contour
-from hot_gas_temp import calculate_parameters, calculate_power
-from geometric_functions import calculate_geometry
 from channel_dims import load_profile
 import matplotlib.pyplot as plt
+from matplotlib.ticker import MaxNLocator
 from HeatTransferFunct import *
-from gasproperties import calculate_mu_gas, calculate_k_gas, calculate_cp_gas  # must come AFTER the star-import above, or it silently overwrites these with the old 2-arg stubs
+from engine_setup import build_setup, assemble_result
+from thermal_network import solve_station_insulated
+from axial_conduction import solve_axial
 
 """
 The purpose of this script is to analyze the heat transfer of our regeneratively cooled engine, Encore
+
+Two solvers are available, and run_engine runs both:
+    solve_insulated : every station on its own, no axial conduction in the wall. The coolant is marched
+                      from the exit to the injector. This is the fast baseline and the initial guess.
+    solve_axial     : axial conduction in the wall, the tridiagonal wall solve coupled to the coolant
+                      march by a fixed point iteration (see axial_conduction.py).
+Set axial_conduction = False on the Engine to run only the insulated baseline.
 
 The analysis is run THREE times to bracket the uncertainty in the two correlations:
     - Bartz (hot-gas side) heat transfer coefficient: +-30 %
@@ -36,6 +44,9 @@ INPUTS
         M: mass fractions of: CO, CO2, H20, O, OH, O2, in that order
         T_inf_0: initial temperature of the coolant fluid [K]
         min_wall_thickness: optional [m]; run_engine raises an error if t_BW drops below it anywhere
+        axial_conduction: True to solve with axial conduction, False for the insulated baseline only
+        axial_max_iter: iteration cap of the axial conduction fixed point iteration
+        axial_tol: convergence tolerance, applied to BOTH residual norms r1 [W] and r2 [K]
 
         NOTE: the channel width is not an input. It is derived at every station from the
         circumference: n_channels*(a + fin_width) = 2*pi*(r + t_BW).
@@ -48,6 +59,7 @@ INPUTS
 OUTPUTS
 -------
     T2, T3, T_inf  (for each of the three cases)
+    with axial conduction also T_wall (mid-wall) and the residual history of the iteration
 
 ASSUMPTIONS
 -----------
@@ -66,6 +78,7 @@ CASES = {
     "nominal": {"nu_scale": 1.0,                "bartz_scale": 1.0},
     "best":    {"nu_scale": 1 + NU_UNCERTAINTY, "bartz_scale": 1 - BARTZ_UNCERTAINTY},
 }
+CASE_ORDER = ("worst", "nominal", "best")
 
 NOMINAL_COLOR = "#1f4e79"
 BOUND_COLOR = "gray"
@@ -74,7 +87,8 @@ BOUND_COLOR = "gray"
 class Engine:
     def __init__(self, n_channels, c_star, t_BW, P0, T0, contour_file_name,
              fin_width, h_c, gamma, R, M, T_inf_0, OF, coolant, inj_stiffness=0.20,
-             min_wall_thickness=None, mdot_drops=None):
+             min_wall_thickness=None, mdot_drops=None,
+             axial_conduction=True, axial_max_iter=100, axial_tol=1e-3):
         self.n_channels = n_channels            # number of channels
         self.c_star = c_star
         self.t_BW = t_BW                        # m or csv path - bottom wall thickness
@@ -92,6 +106,9 @@ class Engine:
         self.inj_stiffness = inj_stiffness      # required injector dP as a fraction of P0 (0.15-0.25 typical)
         self.min_wall_thickness = min_wall_thickness  # m - hard floor on t_BW, None to skip
         self.mdot_drops = mdot_drops if mdot_drops is not None else [] #mdot_drops: optional list of (x [m], drop [kg/s per channel]) - at the station nearest each x,the coolant flow in every channel is reduced by `drop`
+        self.axial_conduction = axial_conduction  # True: solve with axial conduction in the wall, False: insulated baseline only
+        self.axial_max_iter = axial_max_iter    # iteration cap for the axial conduction solve
+        self.axial_tol = axial_tol              # convergence tolerance on both residual norms, r1 [W] and r2 [K]
 
     def channel_profiles(self, x):
         """t_BW, fin_width and h_c [m] at every station x, whether they were given as constants or csvs."""
@@ -138,8 +155,8 @@ def run_graphs(cases, x, p_gas, A=None, T_sat=None, OF=None, mdot=None, n_channe
         ("T2", "T2 - wall (gas side)", "Temperature [K]"),
         ("T3", "T3 - wall (coolant side)", "Temperature [K]"),
         ("T_inf", "T_inf - coolant bulk", "Temperature [K]"),
-        ("Q", "Heat flux to fluid", "q [MW/m\u00b2]"),
-        ("dP", "Channel - chamber pressure diff", "\u0394P [psi]"),
+        ("Q", "Heat flux to fluid", "q [MW/m²]"),
+        ("dP", "Channel - chamber pressure diff", "ΔP [psi]"),
         ("P_chan", "Channel pressure", "P [psi]"),
         ("u", "Coolant velocity", "u [m/s]"),
         ("p_gas", "Chamber (hot-gas) pressure", "P [psi]"),
@@ -188,7 +205,7 @@ def run_graphs(cases, x, p_gas, A=None, T_sat=None, OF=None, mdot=None, n_channe
     if OF is not None:
         info_bits.append(f"O/F = {OF:.2f}")
     if mdot is not None:
-        info_bits.append(f"m\u0307 = {mdot:.3f} kg/s")
+        info_bits.append(f"ṁ = {mdot:.3f} kg/s")
     if n_channels is not None:
         info_bits.append(f"n_channels = {n_channels}")
     if h_c is not None:
@@ -210,217 +227,135 @@ def run_graphs(cases, x, p_gas, A=None, T_sat=None, OF=None, mdot=None, n_channe
     plt.show()
 
 
-def run_section(A, Dt, Rc_throat, a, b, fin_width, t_BW, R, gamma, M, P0, T0, T1, T_inf, Mach, mdot, c_star, dx, L, n_channels, p_curr,
-                nu_scale=1.0, bartz_scale=1.0):
-    """nu_scale multiplies the coolant-side Nusselt number (h2 = Nu*k/Dh, so it scales h2 directly);
-    bartz_scale multiplies the hot-gas-side Bartz coefficient h1."""
-    #define gas constant per station
-    mu_gas = calculate_mu_gas(M, T0, P0)
-    k_gas = calculate_k_gas(M, T0, P0)
-    cp_gas = calculate_cp_gas(M, T0, P0)
+def plot_convergence(cases, tol=None, save_path=None):
+    """Convergence of the axial conduction iteration: the two residual norms against iteration.
 
-    # varibale fluid properties 
-    rho_fluid = rho_ipa70(T_inf)
-    cp_fluid  = cp_ipa70(T_inf)
-    mu_fluid  = mu_ipa70(T_inf)
-    u_fluid = calc_velocity(mdot, rho_fluid, a, b)
+    cases : dict with keys "worst", "nominal", "best"; each a result dict from solve_axial (its
+            "history" holds r1 and r2, index 0 being the axially insulated guess).
+    tol   : tolerance, drawn as a dashed line on both panels
+    The residuals are unscaled, so they sit on two panels: r1 is in W, r2 is in K.
+    Returns the figure; the caller shows it (run_graphs does the plt.show()).
+    """
+    styles = {"worst": (BOUND_COLOR, "-", 1.6, "Worst case"),
+              "best": (BOUND_COLOR, "--", 1.6, "Best case"),
+              "nominal": (NOMINAL_COLOR, "-", 2.0, "Nominal")}   # nominal last so it sits on top
+    panels = (("r1", "r1 = ||K T - b||   [W]", "R1: energy balance at the wall nodes"),
+              ("r2", "r2 = ||R2||   [K]", "R2: coolant march"))
 
-    #Define residual tolerance for T2 for iteration
-    residual_tol = 1e-3
-
-    #Calculating all relevant geometric quantities. rt and At are at the throat while r and d are the instantaneous radius and diameter
-    r = np.sqrt(A/np.pi)
-    d = 2*r
-    rt = Dt/2
-    At = np.pi*rt**2
-
-    #u_fluid = calc_velocity(mdot, rho_fluid, a, b) #Fluid velocity in the channel m/s
-    #mu_fluid = viscosity_wt_temp(coolant_name, T_inf) #Coolant viscosity at local bulk temp
-
-    Pr = pran(cp_gas, mu_gas, k_gas) #Gas Prandtl number
-
-    #claude recovery fix, replaced T1 with T_aw everywhere
-    recovery = Pr**(1/3)
-    T_aw = T1 * (1 + recovery * (gamma - 1)/2 * Mach**2)
-
-    #Heat transfer coefficient from the base wall into the coolant (Nusselt scaled by nu_scale)
-    h2 = nu_scale * hCoolant(mu_fluid,k_f,cp_fluid,rho_fluid,u_fluid,a,b,L)
-
-
-    #Defining variables so they're in scope for after the loop
-    T2_guess_prev = 0
-    T3_guess_prev = 0
-    T2_guess = T_aw
-    T3_guess = T_aw
-    Rconv_1 = 0
-    R_bw = 0
-    R_fin = 0
-    R_tot = 0
-    Q = 0
-
-    while(abs(T2_guess_prev - T2_guess) > residual_tol):
-        T2_guess_prev = T2_guess
-        T3_guess_prev = T3_guess
-        kc = calculate_kc(T2_guess, T3_guess) #Thermal conductivity of inconel 718
-
-        h1 = bartz_scale * h_bartz(T2_guess, T0, gamma, Mach, Dt, mu_gas, cp_gas, Pr, P0, c_star, Rc_throat, At, A)
-
-        pitch_hot = 2*np.pi*r/n_channels
-        Rconv_1 = RthConv(h1, pitch_hot, dx)
-        R_bw = RthBW(kc, r, t_BW, dx, n_channels)
-        R_fin = RthFin(h2,kc,b,fin_width,dx)
-        Rconv_2 = RthConv(h2, a, dx)
-        R_tot = Rconv_1 + R_bw + 1/((1/R_fin)+(1/Rconv_2))
-
-        Q = (T_inf - T_aw)/R_tot #This is the heat flux
-        T2_guess = Q*Rconv_1 + T_aw
-        T3_guess = Q*R_bw + T2_guess
-
-    T2 = T2_guess
-    T3 = T3_guess
-
-    R_fluid = (R_fin * Rconv_2) / (R_fin + Rconv_2) #Total thermal resistance from base and fin to fluid
-    Q_fluid = (T3 - T_inf)/R_fluid #Heat rate into the fluid
-    T_inf_next = T_inf + (Q_fluid) / (mdot * cp_fluid) # ALECS VERSION
-    #print(T1, T2, T3, T_inf, T_inf_next)
-
-    # pressure drop calculations
-    E_fric = 15e-6 # hard coded for now [m]
-    Dh = 4 * (a*b) / (2*(a+b)) # hydraliuc diameter
-    fric = f_chruch(Re(rho_fluid, u_fluid, Dh, mu_fluid), Dh, E_fric)
-
-    press_out = update_press(p_curr, fric, rho_fluid, u_fluid, dx, Dh)
-
-    return T2, T3, T_inf_next, Q_fluid, press_out, u_fluid
+    fig, axes = plt.subplots(2, 1, figsize=(9, 7.5), sharex=True)
+    for ax, (key, ylabel, title) in zip(axes, panels):
+        for name in ("worst", "best", "nominal"):
+            if name not in cases:
+                continue
+            color, ls, lw, label = styles[name]
+            r = np.maximum(cases[name]["history"][key], 1e-16)   # an exact zero cannot go on a log axis
+            ax.semilogy(np.arange(len(r)), r, color=color, linestyle=ls, linewidth=lw,
+                        marker="o", markersize=3, label=label)
+        if tol is not None:
+            ax.axhline(tol, color="red", linestyle=":", linewidth=1.2, label=f"Tolerance ({tol:g})")
+        ax.set_ylabel(ylabel)
+        ax.set_title(title, fontsize=10)
+        ax.grid(True, which="both", linewidth=0.5, alpha=0.3)
+    axes[0].legend(frameon=False)
+    axes[1].set_xlabel("Iteration (0 = axially insulated solution)")
+    axes[1].xaxis.set_major_locator(MaxNLocator(integer=True))
+    fig.suptitle("Axial conduction solve: residual convergence")
+    fig.tight_layout()
+    if save_path:
+        fig.savefig(save_path, dpi=150)
+    return fig
 
 
-def _march_channel(engine, chamber_geo, x, A, dx, a, h_c_arr, fin_arr, t_BW_arr,
-                   Mach, T1, mdot_f_c, nu_scale, bartz_scale, drop_at=None):
+def solve_insulated(setup, nu_scale=1.0, bartz_scale=1.0):
+    """The axially insulated solve for ONE (nu_scale, bartz_scale) pair: every station on its own,
+    with the coolant marched from the exit back to the injector. Returns the result dict."""
+    N = setup.N
+    T2, T3 = np.empty(N), np.empty(N)
+    T_inf = np.full(N, setup.T_inf_0, dtype=float)
+    Q_chan, u_fluid = np.empty(N), np.empty(N)
 
-    drop_at = drop_at or {}
+    for idx in range(N - 1, -1, -1):
+        sol = solve_station_insulated(setup, idx, T_inf[idx], nu_scale, bartz_scale)
+        T2[idx], T3[idx] = sol.T2, sol.T3
+        Q_chan[idx], u_fluid[idx] = sol.Q_fluid, sol.u_fluid
+        if idx > 0:   # the coolant leaving this station is what the next one (towards the injector) sees
+            T_inf[idx - 1] = T_inf[idx] + sol.Q_fluid / (setup.mdot_chan[idx] * sol.cp_fluid)
 
-    """Marches the coolant from the exit back to the injector for ONE (nu_scale, bartz_scale) pair."""
-    T2 = np.ones(len(x)) * engine.T0
-    T3 = np.ones(len(x)) * engine.T0
-    T_inf = np.ones(len(x)) * engine.T_inf_0
-    # Placeholder inlet pressure just to get the trace's SHAPE - the Darcy-Weisbach loss at each
-    # station only depends on rho, mu, v and Dh (all fixed fluid/geometry values here), not on the
-    # absolute pressure level, so this trace is identical up to a constant offset regardless of
-    # what we start it at. The real starting pressure is solved for and applied below.
-    P_chan_placeholder = 0.0
-    P_chan = np.ones(len(x)) * P_chan_placeholder
-
-    L = 0 #m Current length along the engine contour - used for Hauser correlation
-    Q_fluid_total = 0
-    Q_fluid_arr = np.zeros(len(x))   # heat flux to fluid at each station [MW/m^2]
-    vel_arr = np.zeros(len(x))       # coolant velocity at each station [m/s]
-
-    mdot_local = mdot_f_c                 # per-channel coolant flow, starts at the full value
-    mdot_arr = np.zeros(len(x))           # per-channel flow at each station [kg/s]
-
-    for i in range(len(x)):
-        L += dx
-        idx = len(x) - 1 - i
-        if idx in drop_at:
-            mdot_local -= drop_at[idx]
-            if mdot_local <= 0:
-                raise ValueError(f"Coolant drops remove all flow by x = {x[idx]*1e3:.1f} mm")
-        mdot_arr[idx] = mdot_local
-        T2[idx], T3[idx], Tinf_next, Q_fluid, P_chan_next, u_fluid = run_section(
-            A[idx], chamber_geo["D_t"], chamber_geo["Rc_throat_up"], a[idx], h_c_arr[idx],
-            fin_arr[idx], t_BW_arr[idx], engine.R, engine.gamma, engine.M, engine.P0, engine.T0,
-            T1[idx], T_inf[idx], Mach[idx], mdot_local, engine.c_star, dx, L, engine.n_channels,
-            P_chan[idx], nu_scale=nu_scale, bartz_scale=bartz_scale)
-        if i < len(x)-1:
-            T_inf[-2-i] = Tinf_next
-            P_chan[-2-i] = P_chan_next
-        pitch_hot = 2*np.pi*np.sqrt(A[-1-i]/np.pi) / engine.n_channels      # hot-wall width per channel [m]
-        Q_fluid_arr[-1-i] = Q_fluid / (pitch_hot * dx) / 1e6                  # heat flux [MW/m^2]
-        vel_arr[-1-i] = u_fluid
-        Q_fluid_total += Q_fluid
-
-    fluid_power = engine.n_channels*Q_fluid_total
-
-    # Solve for the real coolant inlet (starting) pressure, then shift the whole placeholder
-    # trace up to it. channel_pressure_loss is the total frictional drop end-to-end and, per the
-    # note above, is the same number no matter what P_chan_placeholder was set to.
-    channel_pressure_loss = P_chan[-1] - P_chan[0]
-    starting_fluid_pressure = engine.P0 * (1 + engine.inj_stiffness) + channel_pressure_loss
-    P_chan = P_chan + (starting_fluid_pressure - P_chan_placeholder)
-
-    return {"T1": np.asarray(T1), "T2": T2, "T3": T3, "T_inf": T_inf, "Q_fluid": Q_fluid_arr,
-            "P_chan": P_chan, "u_fluid": vel_arr, "fluid_power": fluid_power,
-            "channel_pressure_loss": channel_pressure_loss,
-            "starting_fluid_pressure": starting_fluid_pressure,
-            "mdot_chan": mdot_arr}
+    return assemble_result(setup, T2, T3, T_inf, Q_chan, u_fluid)
 
 
-def run_engine(engine):
-    #Set global fluid props
-    global k_f
-    k_f = K_COOLANT
+def solve_all_cases(setup, solver, **kwargs):
+    """Runs `solver(setup, nu_scale=..., bartz_scale=..., **kwargs)` for worst, nominal and best."""
+    return {name: solver(setup, nu_scale=CASES[name]["nu_scale"], bartz_scale=CASES[name]["bartz_scale"],
+                         **kwargs) for name in CASE_ORDER}
 
-    #Parsing the given contour and turning it into A(x)
-    here = os.path.dirname(os.path.abspath(__file__))
-    path = sys.argv[1] if len(sys.argv) > 1 else os.path.join(here, engine.contour_file_name)
-    chamber_geo = parse_contour(path)
-    x, A = chamber_geo["x"], chamber_geo["A"]
-    dx = x[1]-x[0]
 
-    # per-station channel dimensions (constants or csvs from channel_dimensions.py)
-    prof = engine.channel_profiles(x)
-    t_BW_arr, fin_arr, h_c_arr = prof["t_BW"], prof["fin_width"], prof["h_c"]
-    if engine.min_wall_thickness is not None and t_BW_arr.min() < engine.min_wall_thickness:
-        i = int(np.argmin(t_BW_arr))
-        raise ValueError(f"t_BW = {t_BW_arr[i]*1e3:.3f} mm at x = {x[i]*1e3:.1f} mm is below the "
-                         f"minimum wall thickness of {engine.min_wall_thickness*1e3:.3f} mm")
-
-    Mach, A_star, mdot, res = calculate_parameters(A, x, engine.P0, engine.T0, engine.gamma, engine.R)
-    p_gas = np.array([r[4] for r in res])  # local hot-gas static pressure at each x station [Pa]
-
-    OF = engine.OF
-    mdot_f = mdot / (OF + 1)
-    mdot_f_c = mdot_f / engine.n_channels
-
-    # map each requested drop to the nearest station index (drops landing on the same station add up)
-    drop_at = {}
-    for x_drop, drop in engine.mdot_drops:
-        idx = int(np.argmin(np.abs(x - x_drop)))
-        drop_at[idx] = drop_at.get(idx, 0.0) + drop
-        print(f"Coolant drop of {drop*1e3:.3f} g/s per channel requested at x = {x_drop*1e3:.1f} mm "
-              f"-> applied at station x = {x[idx]*1e3:.1f} mm (index {idx})")
-
-    a, P_fin, Ac_fin = calculate_geometry(A, x, engine.n_channels, t_BW_arr, fin_arr)  # a = derived channel width
-
-    T1 = [r[5] for r in res]
-
-    cp_gas_0 = calculate_cp_gas(engine.M, engine.T0, engine.P0)
-    output_power = calculate_power(mdot, cp_gas_0, T1[-1], Mach[-1], engine.gamma, engine.R)
-
-    # ---- run the full analysis once per uncertainty case ----
-    results = {}
-    for name in ("worst", "nominal", "best"):
-        s = CASES[name]
-        results[name] = _march_channel(engine, chamber_geo, x, A, dx, a, h_c_arr, fin_arr, t_BW_arr,
-                                       Mach, T1, mdot_f_c, s["nu_scale"], s["bartz_scale"], drop_at)
-
+def print_results(results, setup, engine, title):
+    """Power to the coolant and the coolant pressures for each case."""
     psi = 6894.76
-    print(f"Chamber Pressure:  {engine.P0/psi:.2f} psi")
-    print(f"Total power =      {output_power/1e6:.4f} MW")
-    for name in ("worst", "nominal", "best"):
+    print(f"\n==================== {title} ====================")
+    for name in CASE_ORDER:
         r_ = results[name]
         s = CASES[name]
         print(f"\n--- {name.upper()} case (Nu x{s['nu_scale']:.2f}, Bartz x{s['bartz_scale']:.2f}) ---")
         print(f"Power to Fluid =     {r_['fluid_power']/1e6:.4f} MW")
-        print(f"Pct power to fluid = {100*r_['fluid_power']/output_power:.4f} %") # FIX ME !!
+        print(f"Pct power to fluid = {100*r_['fluid_power']/setup.output_power:.4f} %") # FIX ME !!
         print(f"Required Coolant Starting Pressure:   {r_['starting_fluid_pressure']/psi:.2f} psi  "
               f"(= chamber P + {100*engine.inj_stiffness:.0f}% injector dP + channel pressure loss)")
         print(f"Total Pressure Drop In Each Channel:  {r_['channel_pressure_loss']/psi:.2f} psi")
+        if "history" in r_:
+            h = r_["history"]
+            status = "converged" if r_["converged"] else "NOT converged"
+            print(f"Axial conduction: {status} in {r_['iterations']} iterations "
+                  f"(r1 = {h['r1'][-1]:.3e} W, r2 = {h['r2'][-1]:.3e} K)")
+
+
+def print_axial_effect(insulated, axial):
+    """How much axial conduction moved the peak wall temperatures."""
+    print("\n--- Effect of axial conduction (axial minus insulated, peak over the engine) ---")
+    for name in CASE_ORDER:
+        d2 = np.max(axial[name]["T2"]) - np.max(insulated[name]["T2"])
+        d3 = np.max(axial[name]["T3"]) - np.max(insulated[name]["T3"])
+        dq = np.max(np.abs(axial[name]["Q_fluid"] - insulated[name]["Q_fluid"]))
+        print(f"  [{name:>7}]  peak T2 {d2:+7.2f} K   peak T3 {d3:+7.2f} K   "
+              f"max change in heat flux to fluid {dq:6.3f} MW/m^2")
+
+
+def run_engine(engine):
+    #Parsing the given contour and turning it into A(x)
+    here = os.path.dirname(os.path.abspath(__file__))
+    path = sys.argv[1] if len(sys.argv) > 1 else os.path.join(here, engine.contour_file_name)
+    chamber_geo = parse_contour(path)
+
+    # everything that is computed once: per-station geometry, gas state, coolant flow
+    setup = build_setup(engine, chamber_geo)
+    x = setup.x
+
+    # ---- axially insulated baseline, once per uncertainty case (also the initial guess below) ----
+    insulated = solve_all_cases(setup, solve_insulated)
+
+    # ---- axial conduction, once per uncertainty case ----
+    results = insulated
+    if engine.axial_conduction:
+        results = {name: solve_axial(setup, insulated[name], nu_scale=CASES[name]["nu_scale"],
+                                     bartz_scale=CASES[name]["bartz_scale"],
+                                     max_iter=engine.axial_max_iter, tol=engine.axial_tol)
+                   for name in CASE_ORDER}
+
+    psi = 6894.76
+    print(f"Chamber Pressure:  {engine.P0/psi:.2f} psi")
+    print(f"Total power =      {setup.output_power/1e6:.4f} MW")
+    if engine.axial_conduction:
+        print_results(insulated, setup, engine, "AXIALLY INSULATED (baseline)")
+        print_results(results, setup, engine, "WITH AXIAL CONDUCTION")
+        print_axial_effect(insulated, results)
+    else:
+        print_results(results, setup, engine, "AXIALLY INSULATED")
 
     # --- Check: coolant-side wall vs. coolant boiling point (after P_chan is shifted to real values) ---
     # Channel pressure does not depend on the heat transfer coefficients, so T_sat is the same for all cases.
     T_sat = np.array([T_sat_coolant(p) for p in results["nominal"]["P_chan"]])
-    for name in ("worst", "nominal", "best"):
+    for name in CASE_ORDER:
         T3_c, Tinf_c = results[name]["T3"], results[name]["T_inf"]
         boiling = T3_c > T_sat
         if boiling.any():
@@ -430,5 +365,8 @@ def run_engine(engine):
         if (Tinf_c > T_sat).any():
             print(f"WARNING [{name}]: coolant BULK temperature exceeds saturation - bulk boiling in the channels.")
 
-    run_graphs(results, x, p_gas, A, T_sat=T_sat,
-               OF=engine.OF, mdot=mdot, n_channels=engine.n_channels, h_c=h_c_arr)
+    # figures are only created here; run_graphs shows all of them with its plt.show()
+    if engine.axial_conduction:
+        plot_convergence(results, tol=engine.axial_tol)
+    run_graphs(results, x, setup.p_gas, setup.A, T_sat=T_sat,
+               OF=engine.OF, mdot=setup.mdot_total, n_channels=engine.n_channels, h_c=setup.h_c)

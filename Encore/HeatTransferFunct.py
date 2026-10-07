@@ -3,7 +3,7 @@ import math as m
 
 def RthFin(h,kf,L,finw,dx):
 
-    #Assuming fin with insulated tip 
+    #Assuming fin with insulated tip
 
     #h = heat transfer coeff from DB
     #kf = thermal conductivity of fluid
@@ -74,49 +74,69 @@ def calculate_kc(T_ref1, T_ref2, mat="Inco"):
 
 
 
-def pran(cp, mu, k): 
+def pran(cp, mu, k):
     """
-    cp = specific heat 
-    mu = dynamic viscosity 
-    k = thermal conductivity 
+    cp = specific heat
+    mu = dynamic viscosity
+    k = thermal conductivity
 
     returns Prandtl Num
     """
 
     Pr = (cp * mu) / k
-        
+
     return Pr
 
 
 def Re(rho, v, L, mu):
     """
-    rho = denisty 
-    v = velocity 
-    L = characterisitc length 
-    mu = dynamic viscosity 
+    rho = denisty
+    v = velocity
+    L = characterisitc length
+    mu = dynamic viscosity
 
     returns Re
     """
 
     Re = (rho * v * L) / mu
-    
-    return Re 
+
+    return Re
+
+
+def T_adiabatic_wall(T_static, Mach, gamma, Pr):
+    """
+    Adiabatic wall temperature of the hot gas [K] - the wall temperature you would get with zero
+    heat flux. This IS the recovery temperature: the recovery factor r = Pr^(1/3) (turbulent
+    boundary layer) says how much of the gas' kinetic energy is recovered as heat at the wall.
+
+    T_static = local static gas temperature [K] (scalar or array)
+    Mach     = local Mach number (scalar or array)
+    gamma    = ratio of specific heats
+    Pr       = gas Prandtl number
+
+    returns T_aw = T_static * (1 + r*(gamma-1)/2*M^2). At M = 0 it is the static temperature and
+    for r = 1 it would be the full stagnation temperature.
+    """
+
+    recovery = Pr**(1/3)
+
+    return T_static * (1 + recovery * (gamma - 1)/2 * Mach**2)
 
 
 def h_bartz(T_hw, T_s, gamma, M, D_star, mu, cp, Pr, P_c, c_star, rad, A_star, A):
     """
-    T_hw, temp of hot wall 
+    T_hw, temp of hot wall
     T_s, stag temp
     gamma, ratio of sh
     M, Mach num
-    D_star, diameter at throat 
-    mu, viscosity of gas 
+    D_star, diameter at throat
+    mu, viscosity of gas
     cp, specific heat of gas
     Pr, prandtl num of gas
-    P_c, chamber pressure 
+    P_c, chamber pressure
     c_star, characterisitc vel
     rad, radius of curv at throat
-    A_star, throat area 
+    A_star, throat area
     A, current areaa
     """
 
@@ -127,9 +147,9 @@ def h_bartz(T_hw, T_s, gamma, M, D_star, mu, cp, Pr, P_c, c_star, rad, A_star, A
 
 def calc_velocity(mdot, rho, a, b):
     """
-    mdot = mass flow rate 
-    a = width of channel 
-    b = height of channel 
+    mdot = mass flow rate
+    a = width of channel
+    b = height of channel
 
     returns velocity of fluid in channel
     """
@@ -145,31 +165,31 @@ def calc_velocity(mdot, rho, a, b):
 def update_temp(T_i, q, mdot, cp):
     """
     Uses q = mcdT to get the next fluid temp T_inf(i+1)
-    
-    P_i = temp of current cell 
-    q = heat transfer rate 
-    mdot = mass flow rate in chan 
+
+    P_i = temp of current cell
+    q = heat transfer rate
+    mdot = mass flow rate in chan
     cp = specific heat (isobaric)
 
-    returns T_o -> outlet temp that sets the fluid temp of the next cell 
+    returns T_o -> outlet temp that sets the fluid temp of the next cell
     """
-    
+
     T_o = T_i + (q / (mdot * cp))
-    
+
     return T_o
 
 def update_press(P_i, f, rho, v, L, Dh):
     """
     NOTE: Only calcs major losses from Darcy - Wbach
 
-    P_i = pressure in curr cell 
+    P_i = pressure in curr cell
     f  = friction factor
-    rho = density 
+    rho = density
     v = velocity
     L = lenght of cell in axial dir
-    Dh = hydraulic diameter 
+    Dh = hydraulic diameter
 
-    returns P_0 Pressure out and into next cell 
+    returns P_0 Pressure out and into next cell
     """
 
     dp1 = (f * rho * v**2 * L)/(2*Dh)
@@ -217,10 +237,10 @@ def get_fluid_props(fluid):
     Des: 100% IPA
 
     Name: "IPA70"
-    Des: IPA Water mixure, 70% IPA by volume 
+    Des: IPA Water mixure, 70% IPA by volume
 
     Name: "Water"
-    Des: regular degular water 
+    Des: regular degular water
 
     """
 
@@ -245,17 +265,17 @@ def get_fluid_props(fluid):
         rho_fluid = 858 # kg/m3
 
         return cp_fluid, k_f, viscosity_fluid, rho_fluid
-    
+
     raise ValueError(f"Fluid: {fluid} is NOT suported by this program!")
 
 
 def f_chruch(Re, Dh, E):
     """
-    Re = Reynold number 
+    Re = Reynold number
     Dh = hydraluic diameter (m)
     E = pipe roughness (m)
 
-    returns f (friction factor) using Churchill Equation 
+    returns f (friction factor) using Churchill Equation
     """
 
     A = (2.457 * m.log(1/((7/Re)**0.9+(0.27*E/Dh))))**16
@@ -263,6 +283,27 @@ def f_chruch(Re, Dh, E):
     f = 8 * (((8/Re)**12 + (1/(A+B)**(3/2)))**(1/12))
 
     return f
+
+
+E_FRIC = 15e-6  # channel wall roughness [m] - hard coded for now
+
+def channel_pressure_drop(rho, v, mu, a, b, L, E=E_FRIC):
+    """
+    Darcy-Weisbach (major losses only) frictional pressure drop [Pa] over an axial length L of a
+    rectangular channel. Same math update_press has always done, with the hydraulic diameter,
+    Reynolds number and Churchill friction factor wrapped in so every solver gets them the same way.
+
+    rho = coolant density, v = velocity, mu = viscosity
+    a = channel width, b = channel height
+    L = axial length of the cell
+    E = wall roughness
+    """
+
+    Dh = 4 * (a*b) / (2*(a+b))  # hydraulic diameter
+    fric = f_chruch(Re(rho, v, Dh, mu), Dh, E)
+
+    return (fric * rho * v**2 * L)/(2*Dh)
+
 
 #func to vary viscosity of coolant - NO LONGER USED !!!!!!!
 def viscosity_wt_temp(fluid, T):
@@ -275,7 +316,7 @@ def viscosity_wt_temp(fluid, T):
         mu_ref, B = {"IPA": (2.4e-3, 2770.0), "IPA70": (3.0e-3, 2800.0)}[fluid]
         mu = mu_ref * np.exp(B*(1/T - 1/293.15))
 
-    return max(mu,2e-4) 
+    return max(mu,2e-4)
 
 #Sat temps
 def T_sat_coolant(P, Tc=508.3, Pc=4.764e6, omega=0.665):
