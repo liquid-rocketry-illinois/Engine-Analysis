@@ -33,7 +33,7 @@ L_star = 1.2 #m
 coolant_fluid = "IPA70"
 
 ##Regen Geo Params
-n_channels= 80
+n_channels= 100
 contour_file_name="engine_contour.csv"
 
 # Wall thickness, fin width and channel height vary along the engine (all in m): constant along the
@@ -44,7 +44,7 @@ min_wall_thickness = 0.4/1000 #m - hard floor, an error is raised if t_BW goes b
 channel_zone_values = {
     #               chamber   throat    exit
     "t_BW":      {"chamber": 0.6/1000, "throat": 0.5/1000, "exit": 0.6/1000},
-    "fin_width": {"chamber": 0.55/1000, "throat": 0.5/1000, "exit": 0.55/1000}, #min per DFM
+    "fin_width": {"chamber": 0.55/1000, "throat": 0.55/1000, "exit": 0.55/1000}, #min per DFM
     "h_c":       {"chamber": 1/1000, "throat": 1.5/1000, "exit": 2/1000},
 }
 channel_csv_dir = os.path.join(here, "channel_csvs")
