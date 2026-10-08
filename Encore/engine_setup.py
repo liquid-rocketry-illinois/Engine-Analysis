@@ -140,14 +140,14 @@ def build_setup(engine, chamber_geo):
     Pr = pran(cp_gas, mu_gas, k_gas)
     T_aw = T_adiabatic_wall(T_static, Mach, engine.gamma, Pr)
 
-    mdot_f = mdot / (engine.OF + 1)
+    mdot_f = engine.mdot_true / (engine.OF + 1) # FIX ME
     mdot_f_c = mdot_f / engine.n_channels
     drop_at = map_coolant_drops(engine, x)
     mdot_chan = per_channel_mdot(x, mdot_f_c, drop_at)
 
     L = np.cumsum(np.full(N, dx))[::-1]           # L[idx] = (N - idx)*dx, measured from the exit
 
-    output_power = calculate_power(mdot, cp_gas, T_static[-1], Mach[-1], engine.gamma, engine.R)
+    output_power = calculate_power(engine.mdot_true, cp_gas, T_static[-1], Mach[-1], engine.gamma, engine.R)
 
     return EngineSetup(
         x=x, dx=dx, A=np.asarray(A, float), r=np.sqrt(np.asarray(A, float) / np.pi),
@@ -158,7 +158,7 @@ def build_setup(engine, chamber_geo):
         n_channels=engine.n_channels, P0=engine.P0, T0=engine.T0, gamma=engine.gamma, R=engine.R,
         c_star=engine.c_star, inj_stiffness=engine.inj_stiffness,
         D_t=chamber_geo["D_t"], A_t=chamber_geo["A_t"], Rc_throat=chamber_geo["Rc_throat_up"],
-        mdot_total=mdot, output_power=output_power)
+        mdot_total=engine.mdot_true, output_power=output_power)
 
 
 def coolant_pressure_profile(setup, T_inf):

@@ -86,7 +86,7 @@ BOUND_COLOR = "gray"
 
 class Engine:
     def __init__(self, n_channels, c_star, t_BW, P0, T0, contour_file_name,
-             fin_width, h_c, gamma, R, M, T_inf_0, OF, coolant, inj_stiffness=0.20,
+             fin_width, h_c, gamma, R, M, T_inf_0, OF, coolant, mdot_true, inj_stiffness=0.20,
              min_wall_thickness=None, mdot_drops=None,
              axial_conduction=True, axial_max_iter=100, axial_tol=1e-3):
         self.n_channels = n_channels            # number of channels
@@ -109,6 +109,7 @@ class Engine:
         self.axial_conduction = axial_conduction  # True: solve with axial conduction in the wall, False: insulated baseline only
         self.axial_max_iter = axial_max_iter    # iteration cap for the axial conduction solve
         self.axial_tol = axial_tol              # convergence tolerance on both residual norms, r1 [W] and r2 [K]
+        self.mdot_true = mdot_true
 
     def channel_profiles(self, x):
         """t_BW, fin_width and h_c [m] at every station x, whether they were given as constants or csvs."""
@@ -270,7 +271,7 @@ def solve_insulated(setup, nu_scale=1.0, bartz_scale=1.0):
     """The axially insulated solve for ONE (nu_scale, bartz_scale) pair: every station on its own,
     with the coolant marched from the exit back to the injector. Returns the result dict."""
     N = setup.N
-    T2, T3 = np.empty(N), np.empty(N)
+    T2, T3 = np.empty(N), np.empty(N) # new empty array
     T_inf = np.full(N, setup.T_inf_0, dtype=float)
     Q_chan, u_fluid = np.empty(N), np.empty(N)
 

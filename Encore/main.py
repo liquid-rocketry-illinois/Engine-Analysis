@@ -55,7 +55,7 @@ inj_stiffness = 0.20 #injector stiffness
 ##Axial conduction solver inputs (see axial_conduction.py)
 axial_conduction = True #True: solve with axial conduction in the wall, False: axially insulated baseline only
 axial_max_iter = 100 #max iterations of the axial conduction fixed point iteration
-axial_tol = 1e-6 #convergence tolerance, applied to BOTH residual norms: r1 [W] (wall node energy balance) and r2 [K] (coolant march)
+axial_tol = 1e-8 #convergence tolerance, applied to BOTH residual norms: r1 [W] (wall node energy balance) and r2 [K] (coolant march)
 
 #Film Cooling Inputs - Only analyize the channel with a film cooling hole
 
@@ -129,6 +129,7 @@ Encore = Engine(
     T_inf_0=T_inf_0,
     OF=ofratio,
     coolant=coolant_fluid,
+    mdot_true=m_dot, # use this and not the one from the chamber contour 
     inj_stiffness = inj_stiffness,
     min_wall_thickness = min_wall_thickness,
     mdot_drops = mdot_drops,
