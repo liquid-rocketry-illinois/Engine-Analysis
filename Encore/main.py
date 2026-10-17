@@ -138,7 +138,8 @@ Encore = Engine(
     axial_tol = axial_tol
 )
 
-run_engine(Encore)
+if __name__ == "__main__":
+    run_engine(Encore)
 
 ##Crossection Plot
 # chamber_geo = parse_contour("engine_contour.csv")
