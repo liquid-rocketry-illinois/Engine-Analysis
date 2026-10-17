@@ -4,7 +4,7 @@ from rocketcea.cea_obj import add_new_fuel
 # ---------------- Inputs ----------------
 dry_mass = 100            # kg
 wet_mass = 120            # kg
-starting_alt = 1000 * 0.3048   # ft -> m
+starting_alt = 0 * 0.3048   # ft -> m
 Pc = 300 * 6894.76        # psi -> Pa
 drag_coeff = 1
 cross_sec_area = 0.01267     # m^2
