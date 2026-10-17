@@ -249,7 +249,7 @@ card = """
     """
 add_new_fuel('IPA70', card)
 
-def CEA_numbers(p_c,r_of,p_e,mdot):
+def CEA_numbers(p_c,r_of,p_e,mdot, quiet=False):
     rcea = CEA_Obj(oxName = 'LOX',fuelName = 'IPA70',cstar_units='m/s',pressure_units='Pa',temperature_units='K',sonic_velocity_units='m/s',specific_heat_units='kJ/kg-K')
     eps = rcea.get_eps_at_PcOvPe(Pc=p_c,MR=r_of,PcOvPe=p_c/p_e)
     print(f'Expansion Ratio {eps}')
