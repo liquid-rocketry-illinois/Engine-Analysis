@@ -10,7 +10,7 @@ drag_coeff = 1
 cross_sec_area = 0.01267     # m^2
 rho_air = 1.225           # kg/m^3
 mdot = 2                  # kg/s
-dt = 0.001                # s
+dt = 0.1                # s
 Tc_max = 3000             # K
 g = 9.81
 
