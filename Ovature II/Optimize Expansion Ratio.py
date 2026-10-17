@@ -6,11 +6,11 @@ dry_mass = 100            # kg
 wet_mass = 120            # kg
 starting_alt = 1000 * 0.3048   # ft -> m
 Pc = 300 * 6894.76        # psi -> Pa
-drag_coeff = 0.1
-cross_sec_area = 0.2      # m^2
+drag_coeff = 1
+cross_sec_area = 0.01267     # m^2
 rho_air = 1.225           # kg/m^3
 mdot = 2                  # kg/s
-dt = 0.01                # s
+dt = 0.001                # s
 Tc_max = 3000             # K
 g = 9.81
 
@@ -138,6 +138,10 @@ best_eps, best_OF, best_alt = gradient_ascent_2d(
     bounds_x=(2.0, 25.0), bounds_y=(0.8, 2.5),
 )
 h_opt = design_alt(best_eps, best_OF)
+cstar = rcea.get_Cstar(Pc=Pc, MR=best_OF)
+Cf = rcea.get_PambCf(Pamb=amb_press(starting_alt), Pc=Pc, MR=best_OF, eps=best_eps)[1]
+thrust = Cf * cstar * mdot
+TWR = thrust/(wet_mass * g)
 print(f"\neps = {best_eps:.2f}, O/F = {best_OF:.3f}, Pc = {Pc/6894.76:.0f} psi, "
       f"nozzle optimized for {h_opt:.0f} m ({h_opt/0.3048:.0f} ft), "
-      f"apogee = {best_alt:.0f} m")
+      f"apogee = {best_alt:.0f} m", f'Liftoff TWR: {TWR:.2f}')
