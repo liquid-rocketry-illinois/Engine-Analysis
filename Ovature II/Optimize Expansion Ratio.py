@@ -16,9 +16,9 @@ g = 9.81
 
 
 card = """
-        fuel C3H8O-2propanol C 3 H 8 O 1    wt%=70.0
+        fuel C3H8O-2propanol C 3 H 8 O 1    wt%=62.4
         h,cal=-65133.     t(k)=298.15   rho=0.786
-        fuel water H 2.0 O 1.0  wt%=30.0
+        fuel water H 2.0 O 1.0  wt%=37.6
         h,cal=-68308.  t(k)=298.15 rho,g/cc = 0.9998
         """
 add_new_fuel('IPA70', card)
