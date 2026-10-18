@@ -319,7 +319,7 @@ def run_transient(stations, order, T_cool_in, P_in, mdot_ch, n_nodes=10, T_init=
     n_ch = stations[0]["geom"]["n_channels"]
 
     hist = dict(t=[0.0], T_hw_max=[T_init], x_hot=[stations[0]["idx"]], Q_total=[0.0],
-                T_cool_out=[T_cool_in], balance_err=[0.0])
+                T_cool_out=[T_cool_in], balance_err=[0.0],T_wall_hist=[T_wall.copy()])
     hit = {}
     t, step, status = 0.0, 0, "reached t_end"
     prev_max = T_init
@@ -358,6 +358,7 @@ def run_transient(stations, order, T_cool_in, P_in, mdot_ch, n_nodes=10, T_init=
             hist["t"].append(t);               hist["T_hw_max"].append(cur_max)
             hist["x_hot"].append(stations[kmax]["idx"]);   hist["Q_total"].append(float(n_ch * q_cool))
             hist["T_cool_out"].append(last["T_cool"][-1]);  hist["balance_err"].append(bal)
+            hist["T_wall_hist"].append(T_wall.copy())
 
         if stop_at_last_limit and top_limit is not None and cur_max >= top_limit:
             status = "hit the highest limit"
@@ -369,6 +370,7 @@ def run_transient(stations, order, T_cool_in, P_in, mdot_ch, n_nodes=10, T_init=
     out = dict(hist)
     out.update(Q_total=np.array(hist["Q_total"]), t=np.array(hist["t"]), T_hw_max=np.array(hist["T_hw_max"]),
                balance_err=np.array(hist["balance_err"]), T_cool_out=np.array(hist["T_cool_out"]),
+               T_wall_hist=np.array(hist["T_wall_hist"]),
                hit=hit, status=status, order=order,
                T_wall_final=to_x_order(T_wall, order),
                T_cool_final=last["T_cool"] if last else None, P_final=last["P"] if last else None,

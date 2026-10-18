@@ -105,15 +105,28 @@ plt.show()
 export_csv(x, y, filepath="engine_contour.csv")
 
 #DXF
+# -----------------------------------------------------------------------------
+# Contour Export & Channel Dimension Generation
+# -----------------------------------------------------------------------------
+contour_path = os.path.join(here, "engine_contour.csv")
+export_csv(x, y, filepath=contour_path)
+
 export_dxf_analytic(info, info["x_chamber_start"], conv_half_angle_deg, theta_n_deg, mirror=False, units="mm")
 
-###Regen channel dimension profiles: validates the numbers, writes one csv per dimension and plots them
-channel_dims.generate("engine_contour.csv", n_channels=n_channels, zone_values_m=channel_zone_values,
-                            min_wall_m=min_wall_thickness, out_dir=channel_csv_dir, plot=True)
+# Regenerate channel CSVs explicitly on the fresh contour file path
+channel_dims.generate(
+    contour_path, 
+    n_channels=n_channels, 
+    zone_values_m=channel_zone_values,
+    min_wall_m=min_wall_thickness, 
+    out_dir=channel_csv_dir, 
+    plot=True
+)
 plt.show()
 
-###Heat Transfer Stuff Here
-#Class
+# -----------------------------------------------------------------------------
+# Heat Transfer Solver Initialization
+# -----------------------------------------------------------------------------
 Encore = Engine(
     n_channels=n_channels,
     c_star=c_star,
@@ -129,25 +142,21 @@ Encore = Engine(
     T_inf_0=T_inf_0,
     OF=ofratio,
     coolant=coolant_fluid,
-    mdot_true=m_dot, # use this and not the one from the chamber contour 
-    inj_stiffness = inj_stiffness,
-    min_wall_thickness = min_wall_thickness,
-    mdot_drops = mdot_drops,
-    axial_conduction = axial_conduction,
-    axial_max_iter = axial_max_iter,
-    axial_tol = axial_tol
+    mdot_true=m_dot, 
+    inj_stiffness=inj_stiffness,
+    min_wall_thickness=min_wall_thickness,
+    mdot_drops=mdot_drops,
+    
+    # Mode Configuration:
+    axial_conduction=False,   # Must be False when transient=True
+    transient=True,           # Enables transient solver sweep
+    n_nodes=30,
+    dt_fine=0.005, 
+    dt_coarse=0.02,
+    
+    axial_max_iter=axial_max_iter,
+    axial_tol=axial_tol
 )
 
 if __name__ == "__main__":
     run_engine(Encore)
-
-##Crossection Plot
-# chamber_geo = parse_contour("engine_contour.csv")
-
-# plot_channel_cross_section(chamber_geo, Encore)            # defaults to the throat station
-# plt.show()
-
-# plot_channel_cross_section(chamber_geo, Encore, x_station=0.0)     # or slice at a specific x [m]
-# plt.show()
-# plot_channel_cross_section_unrolled(chamber_geo, Encore)           # flat, dimensioned strip view
-# plt.show()
