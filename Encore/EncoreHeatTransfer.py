@@ -9,6 +9,7 @@ from HeatTransferFunct import *
 from engine_setup import build_setup, assemble_result
 from thermal_network import solve_station_insulated
 from axial_conduction import solve_axial
+import pandas as pd
 
 """
 The purpose of this script is to analyze the heat transfer of our regeneratively cooled engine, Encore
@@ -366,8 +367,27 @@ def run_engine(engine):
         if (Tinf_c > T_sat).any():
             print(f"WARNING [{name}]: coolant BULK temperature exceeds saturation - bulk boiling in the channels.")
 
+    #save this shiz
+    save_case_csvs(results, setup, os.path.join(here, "case_csvs"))
+
     # figures are only created here; run_graphs shows all of them with its plt.show()
     if engine.axial_conduction:
         plot_convergence(results, tol=engine.axial_tol)
     run_graphs(results, x, setup.p_gas, setup.A, T_sat=T_sat,
                OF=engine.OF, mdot=setup.mdot_total, n_channels=engine.n_channels, h_c=setup.h_c)
+
+
+#------------------------------------------------------------------------------------------------------------------------------------------------
+#------------------------------------------------------------------------------------------------------------------------------------------------
+
+def save_case_csvs(results, setup, out_dir):
+    """One csv per case (results_worst.csv, ...), one row per station, all SI."""
+    os.makedirs(out_dir, exist_ok=True)
+    for name, res in results.items():
+        pd.DataFrame({
+            "x": setup.x, "r": setup.r,
+            "t_BW": setup.t_BW, "fin_width": setup.fin, "h_c": setup.h_c, "a": setup.a,
+            "T1": res["T1"], "T2": res["T2"], "T3": res["T3"], "T_inf": res["T_inf"],
+            "Q_fluid_MW_m2": res["Q_fluid"], "P_chan": res["P_chan"],
+            "p_gas": setup.p_gas, "u_fluid": res["u_fluid"],
+        }).to_csv(os.path.join(out_dir, f"results_{name}.csv"), index=False, float_format="%.8g")

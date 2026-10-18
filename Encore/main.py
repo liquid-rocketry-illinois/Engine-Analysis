@@ -5,6 +5,7 @@ from Enginecontourfunc import *
 from contour_parser import *
 from EncoreHeatTransfer import Engine, run_engine
 import channel_dims
+import stress_analysis
 
 here = os.path.dirname(os.path.abspath(__file__))
 
@@ -35,6 +36,8 @@ coolant_fluid = "IPA70"
 ##Regen Geo Params
 n_channels= 100
 contour_file_name="engine_contour.csv"
+
+t_closure = 0.125 * 0.0254 # in m
 
 # Wall thickness, fin width and channel height vary along the engine (all in m): constant along the
 # chamber barrel, linear down to the throat value where the wall starts to converge, then linear
@@ -140,6 +143,7 @@ Encore = Engine(
 
 if __name__ == "__main__":
     run_engine(Encore)
+    stress_analysis.run_stress(n_channels=n_channels, t_closure=t_closure)
 
 ##Crossection Plot
 # chamber_geo = parse_contour("engine_contour.csv")
