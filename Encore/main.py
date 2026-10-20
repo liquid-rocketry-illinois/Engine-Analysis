@@ -163,6 +163,7 @@ Encore = Engine(
 
 if __name__ == "__main__":
     run_engine(Encore)
+    stress_analysis.run_stress(n_channels=n_channels, t_closure=t_closure)
 
 ##Crossection Plot
 # chamber_geo = parse_contour("engine_contour.csv")
