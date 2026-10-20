@@ -1,11 +1,18 @@
 import numpy as np
 import os
 import sys
+import pandas as pd
+import matplotlib.cm as cm
+import pandas as pd
+import numpy as np
+import matplotlib.pyplot as plt
+import matplotlib.animation as animation
 from contour_parser import parse_contour
 from channel_dims import load_profile
 import matplotlib.pyplot as plt
 from matplotlib.ticker import MaxNLocator
 from HeatTransferFunct import *
+from TransientSolver1 import *
 from engine_setup import build_setup, assemble_result
 from thermal_network import solve_station_insulated
 from axial_conduction import solve_axial
@@ -28,50 +35,8 @@ The analysis is run THREE times to bracket the uncertainty in the two correlatio
     worst   : hotter wall  -> Bartz h scaled UP,   coolant Nu scaled DOWN
     best    : cooler wall  -> Bartz h scaled DOWN, coolant Nu scaled UP
 Edit CASES below to change the scale factors.
-
-INPUTS
-----------
-        n_channels: number of regen channels in an axial cross-section
-        c_star: characteristic velocity of the propellant combination
-        t_BW: thickness of the bottom wall [m] - a constant, or the path to a channel_dimensions csv
-              (x, value) so it varies along the axis
-        P0: stagnation pressure [Pa]
-        T0: stagnation temperature [K]
-        contour_file_name: the name of the csv file containing the contour of the engine
-        fin_width: fin width [m] - a constant, or a csv path (varies along the axis)
-        h_c: channel height [m] - a constant, or a csv path (varies along the axis)
-        gamma: ratio of specific heats
-        R: specific gas constant [J/kg-K]
-        M: mass fractions of: CO, CO2, H20, O, OH, O2, in that order
-        T_inf_0: initial temperature of the coolant fluid [K]
-        min_wall_thickness: optional [m]; run_engine raises an error if t_BW drops below it anywhere
-        axial_conduction: True to solve with axial conduction, False for the insulated baseline only
-        axial_max_iter: iteration cap of the axial conduction fixed point iteration
-        axial_tol: convergence tolerance, applied to BOTH residual norms r1 [W] and r2 [K]
-
-        NOTE: the channel width is not an input. It is derived at every station from the
-        circumference: n_channels*(a + fin_width) = 2*pi*(r + t_BW).
-
-        NOTE: the coolant's starting (inlet) pressure is no longer a required input - it is
-        calculated in run_engine() as chamber_pressure*1.2 + the channel's own frictional
-        pressure loss, so the fluid always arrives at the injector end with a 20% margin over
-        chamber pressure.
-
-OUTPUTS
--------
-    T2, T3, T_inf  (for each of the three cases)
-    with axial conduction also T_wall (mid-wall) and the residual history of the iteration
-
-ASSUMPTIONS
------------
-The csv file is a CONSTANT DX file showing radius vs x as defined by the contour_parser file
-
 """
-# ---------------------------------------------------------------------------------------------
-# Uncertainty cases: multipliers applied to the coolant-side Nusselt number and the Bartz h.
-# Worst case for the wall = MORE heat in from the gas (Bartz up) and LESS heat out to the coolant
-# (Nu down). Best case is the mirror image.
-# ---------------------------------------------------------------------------------------------
+
 NU_UNCERTAINTY = 0.10
 BARTZ_UNCERTAINTY = 0.30
 CASES = {
@@ -87,9 +52,9 @@ BOUND_COLOR = "gray"
 
 class Engine:
     def __init__(self, n_channels, c_star, t_BW, P0, T0, contour_file_name,
-             fin_width, h_c, gamma, R, M, T_inf_0, OF, coolant, mdot_true, inj_stiffness=0.20,
-             min_wall_thickness=None, mdot_drops=None,
-             axial_conduction=True, axial_max_iter=100, axial_tol=1e-3):
+                 fin_width, h_c, gamma, R, M, T_inf_0, OF, coolant, mdot_true, inj_stiffness=0.20,
+                 min_wall_thickness=None, mdot_drops=None,
+                 axial_conduction=True, axial_max_iter=100, axial_tol=1e-3, transient=False, n_nodes = 10, dt_fine=0.005, dt_coarse=0.02):
         self.n_channels = n_channels            # number of channels
         self.c_star = c_star
         self.t_BW = t_BW                        # m or csv path - bottom wall thickness
@@ -106,11 +71,18 @@ class Engine:
         self.coolant = coolant                  # The coolant fluid that is run thru the channels (str) ex:"IPA"
         self.inj_stiffness = inj_stiffness      # required injector dP as a fraction of P0 (0.15-0.25 typical)
         self.min_wall_thickness = min_wall_thickness  # m - hard floor on t_BW, None to skip
-        self.mdot_drops = mdot_drops if mdot_drops is not None else [] #mdot_drops: optional list of (x [m], drop [kg/s per channel]) - at the station nearest each x,the coolant flow in every channel is reduced by `drop`
-        self.axial_conduction = axial_conduction  # True: solve with axial conduction in the wall, False: insulated baseline only
+        self.mdot_drops = mdot_drops if mdot_drops is not None else [] # mdot_drops: optional list of (x [m], drop [kg/s per channel])
+        self.axial_conduction = axial_conduction  # True: solve with axial conduction in the wall
         self.axial_max_iter = axial_max_iter    # iteration cap for the axial conduction solve
-        self.axial_tol = axial_tol              # convergence tolerance on both residual norms, r1 [W] and r2 [K]
+        self.axial_tol = axial_tol              # convergence tolerance on both residual norms
         self.mdot_true = mdot_true
+        self.transient = transient
+        self.n_nodes = n_nodes
+        self.dt_fine = dt_fine
+        self.dt_coarse = dt_coarse
+
+        if self.transient and self.axial_conduction:
+            raise ValueError("Cannot run transient and axial_conduction together. Set one to False.")
 
     def channel_profiles(self, x):
         """t_BW, fin_width and h_c [m] at every station x, whether they were given as constants or csvs."""
@@ -118,7 +90,7 @@ class Engine:
                 "fin_width": load_profile(self.fin_width, x, "fin_width"),
                 "h_c": load_profile(self.h_c, x, "h_c")}
 
-##Claude CSV overlay
+
 def overlay_contour_on_axes(axes, x, A):
     r = np.sqrt(A / np.pi)
     r_max = r.max()
@@ -131,13 +103,26 @@ def overlay_contour_on_axes(axes, x, A):
         ax_r.spines["right"].set_visible(False)
 
 
-def run_graphs(cases, x, p_gas, A=None, T_sat=None, OF=None, mdot=None, n_channels=None, h_c=None):
-    """Plot temperature, heat, pressure and velocity profiles on a 3x3 grid.
+def plot_transient(result, engine_name="Engine"):
+    """Plots the maximum hot-wall temperature over time."""
+    plt.figure(figsize=(8, 5))
+    plt.plot(result["t"] * 1000, result["T_hw_max"], color="#1f4e79", linewidth=2)
+    
+    colors = ["red", "orange", "purple"]
+    for i, (limit_name, (time_hit, idx)) in enumerate(result.get("hit", {}).items()):
+        plt.axvline(time_hit * 1000, color=colors[i % len(colors)], linestyle="--", label=f"{limit_name} reached")
+        
+    plt.title(f"{engine_name} Transient: Max Hot-Wall Temp vs Time")
+    plt.xlabel("Time [ms]")
+    plt.ylabel("Max Wall Temperature [K]")
+    plt.grid(True, alpha=0.3)
+    if result.get("hit"):
+        plt.legend()
+    plt.tight_layout()
+    plt.show()
 
-    cases : dict with keys "worst", "nominal", "best"; each a dict of arrays
-            (T1, T2, T3, T_inf, Q_fluid, P_chan, u_fluid). Nominal is drawn dark blue,
-            worst and best are drawn grey.
-    """
+
+def run_graphs(cases, x, p_gas, A=None, T_sat=None, OF=None, mdot=None, n_channels=None, h_c=None):
     psi = 6894.76
 
     def arrays(c):
@@ -176,7 +161,6 @@ def run_graphs(cases, x, p_gas, A=None, T_sat=None, OF=None, mdot=None, n_channe
     fig, axes = plt.subplots(3, 3, figsize=(14, 11), sharex=True)
 
     for ax, (key, title, ylabel) in zip(axes.flat, series):
-        # grey bounds first so the nominal line sits on top of them
         ax.plot(x, plot_data["worst"][key], linewidth=1.6, color=BOUND_COLOR, linestyle="-")
         ax.plot(x, plot_data["best"][key], linewidth=1.6, color=BOUND_COLOR, linestyle="--")
         ax.plot(x, plot_data["nominal"][key], linewidth=2, color=NOMINAL_COLOR)
@@ -230,17 +214,9 @@ def run_graphs(cases, x, p_gas, A=None, T_sat=None, OF=None, mdot=None, n_channe
 
 
 def plot_convergence(cases, tol=None, save_path=None):
-    """Convergence of the axial conduction iteration: the two residual norms against iteration.
-
-    cases : dict with keys "worst", "nominal", "best"; each a result dict from solve_axial (its
-            "history" holds r1 and r2, index 0 being the axially insulated guess).
-    tol   : tolerance, drawn as a dashed line on both panels
-    The residuals are unscaled, so they sit on two panels: r1 is in W, r2 is in K.
-    Returns the figure; the caller shows it (run_graphs does the plt.show()).
-    """
     styles = {"worst": (BOUND_COLOR, "-", 1.6, "Worst case"),
               "best": (BOUND_COLOR, "--", 1.6, "Best case"),
-              "nominal": (NOMINAL_COLOR, "-", 2.0, "Nominal")}   # nominal last so it sits on top
+              "nominal": (NOMINAL_COLOR, "-", 2.0, "Nominal")}
     panels = (("r1", "r1 = ||K T - b||   [W]", "R1: energy balance at the wall nodes"),
               ("r2", "r2 = ||R2||   [K]", "R2: coolant march"))
 
@@ -250,7 +226,7 @@ def plot_convergence(cases, tol=None, save_path=None):
             if name not in cases:
                 continue
             color, ls, lw, label = styles[name]
-            r = np.maximum(cases[name]["history"][key], 1e-16)   # an exact zero cannot go on a log axis
+            r = np.maximum(cases[name]["history"][key], 1e-16)
             ax.semilogy(np.arange(len(r)), r, color=color, linestyle=ls, linewidth=lw,
                         marker="o", markersize=3, label=label)
         if tol is not None:
@@ -269,10 +245,8 @@ def plot_convergence(cases, tol=None, save_path=None):
 
 
 def solve_insulated(setup, nu_scale=1.0, bartz_scale=1.0):
-    """The axially insulated solve for ONE (nu_scale, bartz_scale) pair: every station on its own,
-    with the coolant marched from the exit back to the injector. Returns the result dict."""
     N = setup.N
-    T2, T3 = np.empty(N), np.empty(N) # new empty array
+    T2, T3 = np.empty(N), np.empty(N)
     T_inf = np.full(N, setup.T_inf_0, dtype=float)
     Q_chan, u_fluid = np.empty(N), np.empty(N)
 
@@ -280,20 +254,18 @@ def solve_insulated(setup, nu_scale=1.0, bartz_scale=1.0):
         sol = solve_station_insulated(setup, idx, T_inf[idx], nu_scale, bartz_scale)
         T2[idx], T3[idx] = sol.T2, sol.T3
         Q_chan[idx], u_fluid[idx] = sol.Q_fluid, sol.u_fluid
-        if idx > 0:   # the coolant leaving this station is what the next one (towards the injector) sees
+        if idx > 0:
             T_inf[idx - 1] = T_inf[idx] + sol.Q_fluid / (setup.mdot_chan[idx] * sol.cp_fluid)
 
     return assemble_result(setup, T2, T3, T_inf, Q_chan, u_fluid)
 
 
 def solve_all_cases(setup, solver, **kwargs):
-    """Runs `solver(setup, nu_scale=..., bartz_scale=..., **kwargs)` for worst, nominal and best."""
     return {name: solver(setup, nu_scale=CASES[name]["nu_scale"], bartz_scale=CASES[name]["bartz_scale"],
                          **kwargs) for name in CASE_ORDER}
 
 
 def print_results(results, setup, engine, title):
-    """Power to the coolant and the coolant pressures for each case."""
     psi = 6894.76
     print(f"\n==================== {title} ====================")
     for name in CASE_ORDER:
@@ -301,7 +273,7 @@ def print_results(results, setup, engine, title):
         s = CASES[name]
         print(f"\n--- {name.upper()} case (Nu x{s['nu_scale']:.2f}, Bartz x{s['bartz_scale']:.2f}) ---")
         print(f"Power to Fluid =     {r_['fluid_power']/1e6:.4f} MW")
-        print(f"Pct power to fluid = {100*r_['fluid_power']/setup.output_power:.4f} %") # FIX ME !!
+        print(f"Pct power to fluid = {100*r_['fluid_power']/setup.output_power:.4f} %")
         print(f"Required Coolant Starting Pressure:   {r_['starting_fluid_pressure']/psi:.2f} psi  "
               f"(= chamber P + {100*engine.inj_stiffness:.0f}% injector dP + channel pressure loss)")
         print(f"Total Pressure Drop In Each Channel:  {r_['channel_pressure_loss']/psi:.2f} psi")
@@ -313,7 +285,6 @@ def print_results(results, setup, engine, title):
 
 
 def print_axial_effect(insulated, axial):
-    """How much axial conduction moved the peak wall temperatures."""
     print("\n--- Effect of axial conduction (axial minus insulated, peak over the engine) ---")
     for name in CASE_ORDER:
         d2 = np.max(axial[name]["T2"]) - np.max(insulated[name]["T2"])
@@ -324,19 +295,147 @@ def print_axial_effect(insulated, axial):
 
 
 def run_engine(engine):
-    #Parsing the given contour and turning it into A(x)
     here = os.path.dirname(os.path.abspath(__file__))
     path = sys.argv[1] if len(sys.argv) > 1 else os.path.join(here, engine.contour_file_name)
     chamber_geo = parse_contour(path)
 
-    # everything that is computed once: per-station geometry, gas state, coolant flow
     setup = build_setup(engine, chamber_geo)
     x = setup.x
+    psi = 6894.76
 
-    # ---- axially insulated baseline, once per uncertainty case (also the initial guess below) ----
+    if engine.transient:
+        print("Running TRANSIENT solver...")
+        h_g_funcs = [
+            make_h_g_func(
+                setup.T_static[i], engine.gamma, setup.Mach[i], setup.D_t, 
+                setup.mu_gas, setup.cp_gas, setup.Pr, setup.p_gas[i], 
+                setup.c_star, setup.r[i], setup.A_t, setup.A[i]
+            ) 
+            for i in range(len(x))
+        ]
+
+        stations, order = build_stations(x, setup.r, setup.t_BW, setup.fin, setup.h_c, 
+                                                setup.n_channels, setup.T_aw, h_g_funcs, flow_from_exit=True)
+        
+        P_in = inlet_pressure(stations, setup.mdot_chan, engine.T_inf_0, engine.P0, engine.inj_stiffness)
+        
+        
+        result = run_transient(
+            stations, order, engine.T_inf_0, P_in, setup.mdot_chan, 
+            n_nodes=engine.n_nodes, 
+            T_init=300.0, 
+            t_end=5,
+            t_fine=engine.dt_fine*20,         
+            dt_fine=engine.dt_fine,       
+            dt_coarse=engine.dt_coarse      
+        )
+                               
+        print(f"Transient Status: {result['status']}")
+        plot_transient(result)
+        
+
+        T_wall_hist = result["T_wall_hist"]  # Shape: (time_steps, stations, nodes)
+        t_array = result["t"]
+        n_steps, n_stations, n_nodes = T_wall_hist.shape
+
+        # 1. Flatten the 3D data and save to CSV
+        records = []
+        for i_t, t_val in enumerate(t_array):
+            for i_x, x_val in enumerate(x):
+                # Row format: [Time, Station, x_position, Node_0 ... Node_N]
+                row = [t_val, i_x, x_val] + list(T_wall_hist[i_t, i_x, :])
+                records.append(row)
+
+        cols = ["Time_s", "Station_Idx", "x_position_m"] + [f"Node_{n}" for n in range(n_nodes)]
+        df = pd.DataFrame(records, columns=cols)
+        csv_filename = "transient_full_history.csv"
+        df.to_csv(csv_filename, index=False)
+        print(f"Saved full transient history ({len(df)} rows) to: {csv_filename}")
+
+        # 2. Create 2D Spatio-Temporal Animation
+        fig, ax = plt.subplots(figsize=(10, 6))
+
+        # Create a normalized grid where the Y-axis represents the Node index (Depth)
+        X_grid, Y_grid = np.meshgrid(x, np.arange(n_nodes))
+
+        T_min = np.min(T_wall_hist)
+        T_max = np.max(T_wall_hist)
+        limit = 925.0
+
+        T_current = T_wall_hist[0].T
+
+        # Base heatmap (Inferno colormap for safe temperatures < 925K)
+        T_base = np.ma.masked_where(T_current >= limit, T_current)
+        pmesh_base = ax.pcolormesh(X_grid, Y_grid, T_base, cmap="inferno", 
+                                   vmin=T_min, vmax=limit, shading='auto')
+        
+        # Overlay heatmap (Cool colormap for melted temperatures >= 925K)
+        T_over = np.ma.masked_where(T_current < limit, T_current)
+        pmesh_over = ax.pcolormesh(X_grid, Y_grid, T_over, cmap="cool", 
+                                   vmin=limit, vmax=max(T_max, limit + 1), shading='auto')
+
+        # Add dual colorbars to show the switch
+        cbar1 = fig.colorbar(pmesh_base, ax=ax, pad=0.01)
+        cbar1.set_label("Safe Temperature (K)")
+        
+        cbar2 = fig.colorbar(pmesh_over, ax=ax, pad=0.02)
+        cbar2.set_label("Structrual Integrity Limit Exceeded (>925 K)")
+
+        # Overlay the engine contour on a secondary axis
+        ax_r = ax.twinx()
+        r_contour = np.sqrt(setup.A / np.pi)
+
+        x = x.min() + x.max() - x
+        
+        # Use the exact same 'x' array so the heatmap and contour align perfectly
+        ax_r.plot(x, r_contour, color="gray", linewidth=1.5, alpha=0.5, linestyle=":")
+        ax_r.fill_between(x, r_contour, 0, color="lightgray", alpha=0.15)
+        
+        ax_r.set_ylim(0, r_contour.max() * 2)
+        ax_r.set_yticks([])  # Hide the ticks so it doesn't clutter
+        ax_r.spines["right"].set_visible(False)
+
+        # Formatting the main axis
+        ax.set_xlabel("Axial Position, x (m)")
+        ax.set_ylabel("Wall Depth (0 = Hot Gas, Top = Coolant)")
+        ax.set_yticks([0, n_nodes - 1])
+        ax.set_yticklabels(["Hot-Gas Face", "Coolant Face"])
+        
+        # Flip the entire graph properly using the axis property
+        ax.invert_xaxis()
+
+        # Animation update function
+        def update(frame):
+            T_current = T_wall_hist[frame].T
+            
+            # Update title
+            ax.set_title(f"Engine Wall Temperature - Time: {t_array[frame]*1000:.1f} ms", pad=15)
+            
+            # Update base mesh (< 925K)
+            T_base = np.ma.masked_where(T_current >= limit, T_current)
+            pmesh_base.set_array(T_base.ravel())
+            
+            # Update overlay mesh (>= 925K)
+            T_over = np.ma.masked_where(T_current < limit, T_current)
+            pmesh_over.set_array(T_over.ravel())
+                
+            return pmesh_base, pmesh_over
+
+        # Compile the animation
+        ani = animation.FuncAnimation(fig, update, frames=n_steps, interval=50, blit=False)
+
+        # Reserve top space so the title does not get cut off
+        plt.tight_layout(rect=[0, 0, 1, 0.95])
+
+        gif_filename = "engine_transient_temperature.gif"
+        print(f"Saving animation to {gif_filename}...")
+        ani.save(gif_filename, writer="pillow", fps=20)
+
+        plt.show()
+
+
+    # ---- Steady State Solvers ----
     insulated = solve_all_cases(setup, solve_insulated)
-
-    # ---- axial conduction, once per uncertainty case ----
     results = insulated
     if engine.axial_conduction:
         results = {name: solve_axial(setup, insulated[name], nu_scale=CASES[name]["nu_scale"],
@@ -344,7 +443,6 @@ def run_engine(engine):
                                      max_iter=engine.axial_max_iter, tol=engine.axial_tol)
                    for name in CASE_ORDER}
 
-    psi = 6894.76
     print(f"Chamber Pressure:  {engine.P0/psi:.2f} psi")
     print(f"Total power =      {setup.output_power/1e6:.4f} MW")
     if engine.axial_conduction:
@@ -354,8 +452,6 @@ def run_engine(engine):
     else:
         print_results(results, setup, engine, "AXIALLY INSULATED")
 
-    # --- Check: coolant-side wall vs. coolant boiling point (after P_chan is shifted to real values) ---
-    # Channel pressure does not depend on the heat transfer coefficients, so T_sat is the same for all cases.
     T_sat = np.array([T_sat_coolant(p) for p in results["nominal"]["P_chan"]])
     for name in CASE_ORDER:
         T3_c, Tinf_c = results[name]["T3"], results[name]["T_inf"]
@@ -373,6 +469,7 @@ def run_engine(engine):
     # figures are only created here; run_graphs shows all of them with its plt.show()
     if engine.axial_conduction:
         plot_convergence(results, tol=engine.axial_tol)
+
     run_graphs(results, x, setup.p_gas, setup.A, T_sat=T_sat,
                OF=engine.OF, mdot=setup.mdot_total, n_channels=engine.n_channels, h_c=setup.h_c)
 
