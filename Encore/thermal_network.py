@@ -103,7 +103,7 @@ def solve_station_insulated(setup, i, T_inf, nu_scale=1.0, bartz_scale=1.0, tol=
     wall face temperatures, the heat into the coolant per channel [W], the coolant velocity and cp.
     """
     fl = coolant_state(setup, i, T_inf, nu_scale)
-    T_aw = setup.T_aw[i]
+    T_aw = setup.T_aw[i]                                   #MAKING A HUGE CHANGE -> set back to T_aw
 
     T2_prev, T2, T3 = 0.0, T_aw, T_aw
     net = None

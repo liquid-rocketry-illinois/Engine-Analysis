@@ -201,7 +201,7 @@ def plot_cte_curve718():
 
 # also look at channel fin buckling. However, I think chan doghouse is most likey failure point - verify this tho !!
 
-#plot_cte_curve718() - they all look good
+#plot_yield_curve718() #- they all look good
 
 
 

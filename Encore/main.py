@@ -48,21 +48,21 @@ channel_zone_values = {
     #               chamber   throat    exit
     "t_BW":      {"chamber": 0.6/1000, "throat": 0.5/1000, "exit": 0.6/1000},
     "fin_width": {"chamber": 0.55/1000, "throat": 0.55/1000, "exit": 0.55/1000}, #min per DFM
-    "h_c":       {"chamber": 1/1000, "throat": 1.5/1000, "exit": 2/1000},
+    "h_c":       {"chamber": 1.5/1000, "throat": 1.25/1000, "exit": 1.25/1000},
 }
 channel_csv_dir = os.path.join(here, "channel_csvs")
 M = Y_chamber
 T_inf_0= 300 #K
 inj_stiffness = 0.20 #injector stiffness
 
-##Axial conduction solver inputs (see axial_conduction.py)
-axial_conduction = True #True: solve with axial conduction in the wall, False: axially insulated baseline only
+##Axial conduction solver inputs (see axial_conduction.py) -> Is this even used anymore ???
+#axial_conduction = True #True: solve with axial conduction in the wall, False: axially insulated baseline only
 axial_max_iter = 100 #max iterations of the axial conduction fixed point iteration
 axial_tol = 1e-8 #convergence tolerance, applied to BOTH residual norms: r1 [W] (wall node energy balance) and r2 [K] (coolant march)
 
 #Film Cooling Inputs - Only analyize the channel with a film cooling hole
 
-mdot_drops = [(-0.05, 0.0), # (x location [m], coolant removed per channel [kg/s])
+mdot_drops = [(0.00, 0.0), # (x location [m], coolant removed per channel [kg/s])
               (0.00,  0.00)] # Just example values for now
 
 ##Design Inputs

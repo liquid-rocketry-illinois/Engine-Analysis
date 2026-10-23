@@ -49,7 +49,7 @@ class EngineSetup:
     # hot gas
     Mach: np.ndarray
     T_static: np.ndarray          # static gas temperature [K]
-    T_aw: np.ndarray              # adiabatic wall temperature [K]
+    T_aw: np.ndarray              # adiabatic wall temperature [K] 
     p_gas: np.ndarray             # static gas pressure [Pa]
     mu_gas: float
     k_gas: float
@@ -196,7 +196,7 @@ def assemble_result(setup, T2, T3, T_inf, Q_chan, u_fluid, **extras):
     pitch_hot = 2 * np.pi * setup.r / setup.n_channels     # hot-wall width per channel [m]
     P_chan, loss, start = coolant_pressure_profile(setup, T_inf)
 
-    result = {"T1": np.asarray(setup.T_static), "T2": np.asarray(T2), "T3": np.asarray(T3),
+    result = {"T1": np.asarray(setup.T_static), "T2": np.asarray(T2), "T3": np.asarray(T3), #BIG CHANGE HERE 
               "T_inf": np.asarray(T_inf),
               "Q_fluid": np.asarray(Q_chan) / (pitch_hot * setup.dx) / 1e6,    # heat flux [MW/m^2]
               "P_chan": P_chan, "u_fluid": np.asarray(u_fluid),

@@ -307,9 +307,9 @@ def run_engine(engine):
         print("Running TRANSIENT solver...")
         h_g_funcs = [
             make_h_g_func(
-                setup.T_static[i], engine.gamma, setup.Mach[i], setup.D_t, 
-                setup.mu_gas, setup.cp_gas, setup.Pr, setup.p_gas[i], 
-                setup.c_star, setup.r[i], setup.A_t, setup.A[i]
+                setup.T0, engine.gamma, setup.Mach[i], setup.D_t, #FIXED!!!!!!!
+                setup.mu_gas, setup.cp_gas, setup.Pr, setup.P0,
+                setup.c_star, setup.Rc_throat, setup.A_t, setup.A[i]
             ) 
             for i in range(len(x))
         ]
