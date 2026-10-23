@@ -152,7 +152,7 @@ Encore = Engine(
     
     # Mode Configuration:
     axial_conduction=False,   # Must be False when transient=True
-    transient=True,           # Enables transient solver sweep
+    transient=False,           # Enables transient solver sweep
     n_nodes=30,
     dt_fine=0.005, 
     dt_coarse=0.02,
