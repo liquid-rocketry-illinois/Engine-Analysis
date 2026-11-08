@@ -60,7 +60,7 @@ p_c = 220            # chamber pressure [psi]
 r_of = 1.0           # O/F
 Dt_in, De_in = 1.399, 2.4        # throat, exit diameter [in]
 D_casing_in = 5.0                # closure / casing inner diameter [in]
-t_liner_in = 1.0                 # ablative liner thickness [in] = crack depth delta
+t_liner_in = 0.5                 # ablative liner thickness [in] = crack depth delta
 t_casing_in = 0.25               # casing wall thickness [in]
 rc_in = 1.5 * (Dt_in / 2)        # throat radius of curvature (for a rao nozzle) [in]
 
@@ -140,11 +140,6 @@ eps = Ae / At
 Tc = cea.get_Tcomb(Pc=p_c, MR=r_of)                               # K
 cstar = cea.get_Cstar(Pc=p_c, MR=r_of)                            # m/s
 Cp_gas, visc_P, k_Wcm, Pr = cea.get_Chamber_Transport(Pc=p_c, MR=r_of, eps=eps)
-'''Unit check (from rocketcea/units.py):
-1 poise = 0.1 Pa-s          -> multiply by 0.1  (NOTE: WorstCase.py multiplies by 10, which makes mu 100x too big
-                                                 and Bartz h about 100^0.2 = 2.5x too big. Fixed here.)
-1 W/cm-K = 100 W/m-K        -> multiply by 100  (rocketcea default for k is mcal/cm-K-s, so units are set explicitly above)
-'''
 mu = visc_P * 0.1                                                 # poise -> Pa-s
 k_g = k_Wcm * 100.0                                               # W/cm-K -> W/m-K
 MW, gamma = cea.get_Chamber_MolWt_gamma(Pc=p_c, MR=r_of, eps=eps)
