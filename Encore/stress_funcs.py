@@ -104,7 +104,65 @@ def calc_bending_stress(t_BW, w_chan, dp): # FIX ME AND ADD MOD WEIGHTED YIELD
 
     return stress
 
-def calc_thermal_stress_inco(T):
+def calc_bending_stress_sharp(t_BW, w_chan, dp, thw, tcw, num_cells=20): 
+    """
+    IMPORTANT: this used a simply supported case to caculate max stress
+    THis is not really valid but it is conservative. The max stresss location is at the center of the channel here, 
+    """ 
+
+    E_ref = get_inco_modulus(thw) # can be anything as long as you are consistent 
+
+    dy = t_BW / num_cells # height of each cell 
+
+    areai = w_chan * dy # area of each cell -> same for all cells 
+
+    #initialize 
+    y_curr = dy/2 # set y at center of cell 
+    #First calcualte the new mod weighted centroid 
+    y_star_num = 0
+    A_star = 0
+    for i in range(num_cells):
+
+        # linear function of temp in inner wall 
+        T_local = ((tcw - thw)/t_BW) * y_curr + t_BW
+
+        E_local = get_inco_modulus(T_local)
+
+        E_ratio = E_local / E_ref
+
+        y_star_num += (E_ratio * y_curr * areai)
+        A_star += (E_ratio * areai)
+
+        y_curr += dy
+
+    y_star = y_star_num / A_star # modulus weighted centroid / neutral axis 
+
+    # Now find the new mod weighted Inertia 
+
+    Esum = 0
+    Asum = 0 # the sum that is multiplied by the areai term 
+    y_curr = dy/2 # set y at center of cell 
+    for i in range(num_cells):
+
+        # linear function of temp in inner wall 
+        T_local = ((tcw - thw)/t_BW) * y_curr + t_BW
+        
+        E_local = get_inco_modulus(T_local)
+        
+        E_ratio = E_local / E_ref
+
+        Esum += E_ratio
+        y_diff = (y_star - y_curr)
+        Asum += (E_ratio * y_diff**2)
+
+    Idenom = (((t_BW**3)/12)*Esum) + ((areai)*Asum)
+
+    sigma_max = ((dp * w_chan**2 * t_BW)/16) / Idenom
+
+    return sigma_max
+
+
+def calc_thermal_stress_inco(T): # CHAT NOT SURE ABOUT THIS ONE
     """
     Assume that the whole inner liner is the same temp and perfectly constrained 
     sigma_theta theta is -E alpha dT (negative bc compressive)
@@ -152,6 +210,7 @@ def calc_combined_stress(s_bend, s_therm, s_axial, hw=True):
 
     return stress
 
+# funcs for plotting data value as f of temp
 
 def plot_yield_curve718():
 
