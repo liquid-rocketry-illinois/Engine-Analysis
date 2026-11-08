@@ -53,7 +53,7 @@ eps = Ae / At
 Tc = cea.get_Tcomb(Pc=p_c, MR=r_of)                               # K
 cstar = cea.get_Cstar(Pc=p_c, MR=r_of)                            # m/s
 Cp_gas, visc_mp, k_g, Pr = cea.get_Chamber_Transport(Pc=p_c, MR=r_of, eps=eps)
-mu = visc_mp * 10                                                 # poise to Pa-s
+mu = visc_mp * 0.1                                                 # poise to Pa-s
 gamma = cea.get_Chamber_MolWt_gamma(Pc=p_c, MR=r_of, eps=eps)[1]
 
 
