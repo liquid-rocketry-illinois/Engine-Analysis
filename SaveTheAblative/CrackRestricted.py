@@ -161,6 +161,9 @@ def mach_subsonic(AR, g):
 M = mach_subsonic(AR, gamma)
 r_rec = Pr ** (1 / 3)
 T_aw = Tc * (1 + r_rec * (gamma - 1) / 2 * M ** 2) / (1 + (gamma - 1) / 2 * M ** 2)
+T_aw = 3240
+print(f'Tc {Tc}, Taw {T_aw}')
+
 
 
 def h_bartz(T_hw, T_s, gamma, M, D_star, mu, cp, Pr, P_c, c_star, rad, A_star, A):
