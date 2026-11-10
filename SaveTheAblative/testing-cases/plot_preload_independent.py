@@ -21,6 +21,8 @@ import chamber_failure_check as m
 # CSVs come from ../WorstCase.py (no liner) and ../CrackRestricted.py (cracks).
 CASES = [("no_liner", "No liner - full chamber heat on the whole closure (WorstCase.py)",
           "../casing_temps.csv", "ring", None),
+         ("hottest", "Hottest flowing crack, 0.14 mm wide (hottest_casing_temps.csv)",
+          "../hottest_casing_temps.csv", "crack", 0.14 / 25.4),
          ("worst_crack", "Worst plausible flowing crack, 0.14 mm wide (CrackRestricted.py)",
           "../worst_case_casing_temps.csv", "crack", 0.14 / 25.4),
          ("stagnant_crack", "Stagnant (sealed) crack, 1.00 mm wide (CrackRestricted.py)",

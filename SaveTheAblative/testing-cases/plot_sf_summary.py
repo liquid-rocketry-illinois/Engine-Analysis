@@ -14,6 +14,7 @@ import chamber_failure_check as m
 
 # (title, temperature CSV, mode, crack width in inches)
 CASES = [("No liner (full exposure)", "../casing_temps.csv", "ring", None),
+         ("Hottest crack (0.14 mm)", "../hottest_casing_temps.csv", "crack", 0.14 / 25.4),
          ("Worst plausible crack (0.14 mm)", "../worst_case_casing_temps.csv", "crack", 0.14 / 25.4),
          ("Stagnant crack (1.00 mm)", "../stagnant_casing_temps.csv", "crack", 1.00 / 25.4)]
 PRELOADS = [(0.70, "70% rod preload (Mk1 doc)"), (0.10, "10% rod preload")]
@@ -40,7 +41,7 @@ def main():
 
     plt.rcParams.update({"font.size": 10, "axes.edgecolor": INK2, "xtick.color": INK2,
                          "ytick.color": INK2, "text.color": INK, "axes.labelcolor": INK})
-    fig, axes = plt.subplots(len(CASES), 2, figsize=(12, 11), sharex=True, sharey=True)
+    fig, axes = plt.subplots(len(CASES), 2, figsize=(12, 14), sharex=True, sharey=True)
     fig.patch.set_facecolor(SURF)
     for row, (name, _, _, _) in enumerate(CASES):
         for col, (fr, ptitle) in enumerate(PRELOADS):
@@ -62,7 +63,7 @@ def main():
             fails = [lbl for c, lbl, _ in LINES if min(r[m.SF_KEYS[c]]) < 1]
             verdict = ("FAILS: " + ", ".join(fails)) if fails else (
                 "PASSES SF 2" if lowest >= 2 else f"survives, lowest SF {lowest:.2f}")
-            ax.set_title(f"{name}\n{ptitle} - {verdict}", loc="left", fontsize=10,
+            ax.set_title(f"{name}, {ptitle}\n{verdict}", loc="left", fontsize=10,
                          fontweight="bold")
             if col == 0:
                 ax.set_ylabel("Safety factor (log)")
