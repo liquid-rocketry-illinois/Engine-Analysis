@@ -68,8 +68,8 @@ mdot_drops = [(0.00, 0.0), # (x location [m], coolant removed per channel [kg/s]
 ##Design Inputs
 theta_n_deg = 23 #deg from rao tables
 theta_e_deg = 13 #from Rao tables
-contraction_ratio = 4 #free design choice, how stubby you want this bitch
-conv_half_angle_deg = 60 #deg, wall angle between the start of thraot and entry arc
+contraction_ratio = 5 #free design choice, how stubby you want this bitch
+conv_half_angle_deg = 35 #deg, wall angle between the start of thraot and entry arc
 length_pct = 0.8 #current agreed upon values
 cone_half_angle_deg = 15 #deg
 Ru_over_Rt = 1.5 #how gently the converign section blends to throat
