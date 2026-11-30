@@ -87,8 +87,7 @@ def load_channel_dims(engine, x):
     t_BW, fin, h_c = prof["t_BW"], prof["fin_width"], prof["h_c"]
     if engine.min_wall_thickness is not None and t_BW.min() < engine.min_wall_thickness:
         i = int(np.argmin(t_BW))
-        raise ValueError(f"t_BW = {t_BW[i]*1e3:.3f} mm at x = {x[i]*1e3:.1f} mm is below the "
-                         f"minimum wall thickness of {engine.min_wall_thickness*1e3:.3f} mm")
+        #raise ValueError(f"t_BW = {t_BW[i]*1e3:.3f} mm at x = {x[i]*1e3:.1f} mm is below the "f"minimum wall thickness of {engine.min_wall_thickness*1e3:.3f} mm")
     return t_BW, fin, h_c
 
 

@@ -44,11 +44,11 @@ def get_inco_modulus(T):
         raise ValueError("Chamber is Melting :(")
 
     # Below the first data point: hold constant
-    if T <= _T_K[0]:
+    if T <= _T_K1[0]:
         return float(_E_PA[0])
 
     # Above the last data point: linear ramp down to a small floor at melt
-    if T >= _T_K[-1]:
+    if T >= _T_K1[-1]:
         return float(np.interp(T, [_T_K1[-1], _T_MELT], [_E_PA[-1], _E_AT_MELT]))
 
     return float(_interp2(T))
@@ -94,6 +94,37 @@ def get_inco_cte(T):
 
     return float(_interp3(T))
 
+# v ratio from https://www.specialmetals.com/documents/technical-bulletins/inconel/inconel-alloy-718.pdf
+ 
+_TEMPS_F = [70, 100, 200, 300, 400, 500, 600, 700, 800, 900, 1000, 1100, 1200,
+            1300, 1400, 1500, 1600, 1700, 1800, 1900, 2000]
+ 
+_NU = [0.294, 0.291, 0.288, 0.280, 0.280, 0.275, 0.272, 0.273, 0.271, 0.272,
+       0.271, 0.276, 0.283, 0.292, 0.306, 0.321, 0.331, 0.334, 0.341, 0.366,
+       0.402]
+ 
+ 
+def get_inco_v(T):
+    """Return Poisson's ratio of Inconel 718 at temperature T (Kelvin).
+ 
+    T is converted to deg F to match the table, then linearly interpolated.
+    Temperatures above the table maximum (2000 F = ~1366.5 K) are capped at
+    the 2000 F value (0.402); temperatures below the minimum (70 F = ~294.3 K)
+    return the 70 F value (0.294).
+    """
+    T = (T - 273.15) * 9.0 / 5.0 + 32.0  # K -> deg F
+ 
+    if T >= _TEMPS_F[-1]:
+        return _NU[-1]
+    if T <= _TEMPS_F[0]:
+        return _NU[0]
+ 
+    for i in range(len(_TEMPS_F) - 1):
+        t0, t1 = _TEMPS_F[i], _TEMPS_F[i + 1]
+        if t0 <= T <= t1:
+            frac = (T - t0) / (t1 - t0)
+            return _NU[i] + frac * (_NU[i + 1] - _NU[i])
+ 
 def calc_bending_stress(t_BW, w_chan, dp): # FIX ME AND ADD MOD WEIGHTED YIELD 
     """
     IMPORTANT: this used a simply supported case to caculate max stress
@@ -104,62 +135,70 @@ def calc_bending_stress(t_BW, w_chan, dp): # FIX ME AND ADD MOD WEIGHTED YIELD
 
     return stress
 
-def calc_bending_stress_sharp(t_BW, w_chan, dp, thw, tcw, num_cells=20): 
+def calc_bending_stress_sharp(t_BW, w_chan, dp, thw, tcw, num_cells=20):
     """
-    IMPORTANT: this used a simply supported case to caculate max stress
-    THis is not really valid but it is conservative. The max stresss location is at the center of the channel here, 
-    """ 
+    Alec Note: 
+    My derivation for these equations is written in overleaf. I have the pdf copy if you want to take a look. 
+    It is basically jsut the AE323 bending equations word for word from the equations sheet. ALso not that the 
+    max stress on the hot side is not necessarily at the max y bc of the mod weight. KEEP FOR NOW
 
-    E_ref = get_inco_modulus(thw) # can be anything as long as you are consistent 
+    Calude Note: 
+    Modulus-weighted bending stress in the base wall, treated as a simply
+    supported beam under uniform net pressure dp.
 
-    dy = t_BW / num_cells # height of each cell 
+    IMPORTANT: simply supported gives the max moment at mid-span (dp*w^2/8 per
+    unit length). This is conservative for mid-span stress if the wall is really
+    restrained by the ribs.
 
-    areai = w_chan * dy # area of each cell -> same for all cells 
+    Why "sharp": the wall is split into num_cells layers, each with its own
+    E(T) from a linear temperature profile, so the neutral axis shifts and
+    the stress on each face is scaled by the local modulus ratio.
 
-    #initialize 
-    y_curr = dy/2 # set y at center of cell 
-    #First calcualte the new mod weighted centroid 
-    y_star_num = 0
-    A_star = 0
-    for i in range(num_cells):
+    Conventions:
+        - y is measured from the HOT face (y = 0 hot, y = t_BW cold).
+        - dp = coolant pressure - hot-gas pressure (pushes the wall toward the
+          hot side), so the hot face is in tension and the cold face is in
+          compression.
+        - The beam width L cancels, so each cell is taken per unit width.
 
-        # linear function of temp in inner wall 
-        T_local = ((tcw - thw)/t_BW) * y_curr + t_BW
+    Returns:
+        (sigma_hot, sigma_cold): signed stresses at the hot and cold faces,
+        hot > 0 (tension), cold < 0 (compression).
+    """
 
-        E_local = get_inco_modulus(T_local)
+    E_ref = get_inco_modulus(thw)  # any consistent reference works; E_ref cancels
 
-        E_ratio = E_local / E_ref
+    dy = t_BW / num_cells  # height of each cell
+    areai = 1 * dy         # area per unit width, same for all cells
 
-        y_star_num += (E_ratio * y_curr * areai)
-        A_star += (E_ratio * areai)
+    # Cell-center positions from the hot face, and local E ratios
+    y_cells = [(i + 0.5) * dy for i in range(num_cells)]
+    E_ratios = []
+    for y in y_cells:
+        T_local = thw + ((tcw - thw) / t_BW) * y  # linear profile, hot -> cold
+        E_ratios.append(get_inco_modulus(T_local) / E_ref)
 
-        y_curr += dy
+    # Modulus-weighted neutral axis, measured from the hot face
+    A_star = sum(Er * areai for Er in E_ratios)
+    y_star = sum(Er * y * areai for Er, y in zip(E_ratios, y_cells)) / A_star
 
-    y_star = y_star_num / A_star # modulus weighted centroid / neutral axis 
+    # Modulus-weighted inertia (per unit width), using the CELL height dy
+    Esum = sum(E_ratios)
+    Asum = sum(Er * (y - y_star) ** 2 for Er, y in zip(E_ratios, y_cells))
+    Idenom = ((dy**3) / 12) * Esum + areai * Asum
 
-    # Now find the new mod weighted Inertia 
+    # Max moment per unit width: dp * w^2 / 8 # LOOK AT ME !!!!!!!!!!!!!!!!!!!!
+    M_max = dp * w_chan**2 / 8
 
-    Esum = 0
-    Asum = 0 # the sum that is multiplied by the areai term 
-    y_curr = dy/2 # set y at center of cell 
-    for i in range(num_cells):
+    # Distances from the neutral axis to each face
+    y_dist_hot = y_star
+    y_dist_cold = t_BW - y_star
 
-        # linear function of temp in inner wall 
-        T_local = ((tcw - thw)/t_BW) * y_curr + t_BW
-        
-        E_local = get_inco_modulus(T_local)
-        
-        E_ratio = E_local / E_ref
+    # Face stress = (E_face/E_ref) * M * y / I*, using the outermost cells
+    sigma_hot = E_ratios[0] * M_max * y_dist_hot / Idenom
+    sigma_cold = -E_ratios[-1] * M_max * y_dist_cold / Idenom
 
-        Esum += E_ratio
-        y_diff = (y_star - y_curr)
-        Asum += (E_ratio * y_diff**2)
-
-    Idenom = (((t_BW**3)/12)*Esum) + ((areai)*Asum)
-
-    sigma_max = ((dp * w_chan**2 * t_BW)/16) / Idenom
-
-    return sigma_max
+    return sigma_hot, sigma_cold
 
 
 def calc_thermal_stress_inco(T): # CHAT NOT SURE ABOUT THIS ONE
@@ -174,6 +213,83 @@ def calc_thermal_stress_inco(T): # CHAT NOT SURE ABOUT THIS ONE
     hoop = -E*alpha*(T-300) # assuming T ambient is 300 k
 
     return hoop 
+
+
+def calc_thermal_stress_inco_sharp(ti, t0, ri, ro):
+    """
+    Thermoelastic stress solution for a hollow cylinder
+    with a linear radial temperature gradient.
+
+    Assumptions:
+        - Constant material properties evaluated at Tav
+        - Outer radius constrained: u(ro) = 0
+        - Inner surface traction-free: sigma_r(ri) = 0
+        - Stress-free reference temperature = room temperature
+
+    Returns
+    -------
+    radiali, hoopi, radialo, hoopo : float
+        Radial and hoop stresses at the inner and outer radii [Pa]
+    """
+
+    # Average temperature for material properties
+    Tav = (ti + t0) / 2
+
+    alpha = get_inco_cte(Tav)
+    E = get_inco_modulus(Tav)
+    nu = get_inco_v(Tav)
+
+    # Room temperature reference
+    T_room = 293.15
+
+    # Linear radial temperature gradient
+    G = (t0 - ti) / (ro - ri)
+
+    # Inner wall temperature difference from reference
+    dTi = ti - T_room
+
+    # Calculate integration constants
+    C1_num = alpha * dTi - (alpha * G / 3) * (
+        (1 - nu) * ro**3 / ri**2 + (2 + nu) * ri
+    )
+
+    C1_den = 1 + ((1 - nu) / (1 + nu)) * (ro**2 / ri**2)
+
+    C1 = C1_num / C1_den
+
+    C2 = -C1 * ro**2 - ((1 + nu) * alpha * G / 3) * ro**3
+
+    # Temperature difference relative to room temperature
+    def delta_T(r):
+        return ti + G * (r - ri) - T_room
+
+    # Radial stress
+    def sigma_r(r):
+        return E / (1 - nu**2) * (
+            (1 + nu) * C1
+            - (1 - nu) * C2 / r**2
+            + ((2 + nu) * (1 + nu) * alpha * G / 3) * r
+            - (1 + nu) * alpha * delta_T(r)
+        )
+
+    # Hoop stress
+    def sigma_theta(r):
+        return E / (1 - nu**2) * (
+            (1 + nu) * C1
+            + (1 - nu) * C2 / r**2
+            + ((1 + 2 * nu) * (1 + nu) * alpha * G / 3) * r
+            - (1 + nu) * alpha * delta_T(r)
+        )
+
+    # Evaluate at inner and outer radii
+    radiali = sigma_r(ri)
+    hoopi = sigma_theta(ri)
+
+    radialo = sigma_r(ro)
+    hoopo = sigma_theta(ro)
+
+    return radiali, hoopi, radialo, hoopo
+
 
 
 def calc_axial_stress(P_chammber, A_cross, r_inner, t_BW, h_fin, w_fin, n_chans, t_closure): 
@@ -192,23 +308,41 @@ def calc_axial_stress(P_chammber, A_cross, r_inner, t_BW, h_fin, w_fin, n_chans,
 
     return stress
 
-def calc_combined_stress(s_bend, s_therm, s_axial, hw=True):
+def calc_combined_stress(hot_lis, cold_lis):
 
     """
-    hw=True means this is the stress for the hot wall
-    NOTE: if hw=False a difference yeild and params need to be used bc diff temp
-    """
 
-    if hw:
-        sig1 = s_bend + s_therm # here the therm term is already negative and the bend term is pos
-    else:
-        sig1 = -s_bend + s_therm # here both terms are negative 
-        
-    sig2 = s_axial
+    s_bend_h, s_bend_c = calc_bending_stress_sharp(t_BW, w_chan, dp, thw, tcw, num_cells=20) # correct signs, hot + and cold -
+    radiali, hoopi, radialo, hoopo = calc_thermal_stress_inco_sharp(ti, t0, ri, ro, T_room=293.15) # radial inner is zero, both hoop neg, radial inner outer neg
+    s_axial = calc_axial_stress(P_chammber, A_cross, r_inner, t_BW, h_fin, w_fin, n_chans, t_closure) 
 
-    stress = (0.5*((sig1 - sig2)**2+(sig2)**2+(sig1)**2))**0.5 # vM stress in 2d
+    # correct signs for all 
 
-    return stress
+    Arg #1: [stth, ..., ...]
+    Stress element hot/inner: 
+    stth = s_bend_h + hoopi
+    srrh = radiali
+    szzh = s_axial
+    hot_lis = [srrh, stth, szzh]
+
+    Arg #2: [sttx, ..., ...]
+    Stress element cold/outer: 
+    sttc = s_bend_c + hoopo
+    srrc = radialo
+    szzc = s_axial
+    cold_lis = [srrc, sttc, szzc]
+
+    #Combined Stress = VonMises
+
+    """ 
+
+    def vm(r, h, z):
+        return np.sqrt(0.5*((r-h)**2 + (h-z)**2 + (z-r)**2))
+
+    comb_hot = vm(hot_lis[0], hot_lis[1], hot_lis[2])
+    comb_cold = vm(cold_lis[0], cold_lis[1], cold_lis[2])
+
+    return comb_hot, comb_cold
 
 # funcs for plotting data value as f of temp
 
@@ -228,7 +362,7 @@ def plot_yield_curve718():
 
 def plot_modulus_curve718():
 
-    Tlis = np.linspace(300, 1260+270, 20)
+    Tlis = np.linspace(300, 1500, 20)
 
     ylis = []
     for T in Tlis:
@@ -243,7 +377,7 @@ def plot_modulus_curve718():
 
 def plot_cte_curve718():
 
-    Tlis = np.linspace(300, 1260+270, 20)
+    Tlis = np.linspace(300, 1500, 20)
 
     ylis = []
     for T in Tlis:
@@ -255,13 +389,29 @@ def plot_cte_curve718():
     plt.xlabel("Temperature in Kelvin")
     plt.show()
 
+def plot_v_curve718():
+
+    Tlis = np.linspace(300, 1500, 20)
+
+    ylis = []
+    for T in Tlis:
+        ylis.append(get_inco_v(T))
+
+    plt.plot(Tlis, ylis)
+    plt.title("Inconel 718 v ratio vs Temperature")
+    plt.ylabel("v")
+    plt.xlabel("Temperature in Kelvin")
+    plt.show()
+
 # plotting functions for other mat props 
 
 
 # also look at channel fin buckling. However, I think chan doghouse is most likey failure point - verify this tho !!
 
-#plot_yield_curve718() #- they all look good
-
+#plot_modulus_curve718() #NEEDS FIXING - linear section at end has wrong looking slope 
+#plot_yield_curve718()   #NEEDS FIXING - linear section at end has wrong looking slope 
+#plot_cte_curve718()    # DATA DOES NOT EXTEND INTO OUR OPERATING REGION 
+#plot_v_curve718()      # DATA DOES NOT EXTEND INTO OUR OPERATING REGION 
 
 
 

@@ -93,7 +93,7 @@ def calculate_parameters(A, x, p0, T0, gamma, R):
 
 def calculate_power(m_dot, cp, Te, M, gamma, R):
     dT = Te - 295
-    P = m_dot*(cp*(dT) + (M**2)*gamma*R*Te/2)
+    P = m_dot*(cp*(dT) + (M**2)*gamma*R*Te/2) # thermal energy + kinetric energy ??
     return P
 
 if __name__ == "__main__":

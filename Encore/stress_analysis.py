@@ -5,8 +5,7 @@ import pandas as pd
 import matplotlib.pyplot as plt
 
 # CHANGE THIS to the name of the file that holds your stress functions (no .py)
-from stress_funcs import (get_inco_yield, calc_bending_stress, calc_thermal_stress_inco,
-                          calc_axial_stress, calc_combined_stress)
+from stress_funcs import *
 
 """
 The purpose of this script is to plot (local yield strength) / (combined von Mises stress) against
@@ -48,7 +47,7 @@ def load_case(case_dir, name):
         raise FileNotFoundError(f"{path} not found - run run_engine first (it writes the case csvs)")
     return pd.read_csv(path)
 
-
+# THIS IS THE ACTUALLY IMPORTSNT FUCNTION - actually writeen by me ;)
 def stress_ratios(df, n_channels, t_closure):
     """Yield / combined stress at every station, for the hot wall and the cold wall."""
     n = len(df)
@@ -58,19 +57,45 @@ def stress_ratios(df, n_channels, t_closure):
         r = df["r"][i]
         t_BW, a = df["t_BW"][i], df["a"][i]
         dp = df["P_chan"][i] - df["p_gas"][i]
+        thw = df["T2"][i]
+        tcw = df["T3"][i]
 
-        s_bend = calc_bending_stress(t_BW, a, dp)
+        ri = r
+        ro = ri + t_BW
+
+        #leave this 
         s_axial = calc_axial_stress(df["p_gas"][i], np.pi * r**2, r, t_BW,
                                     df["h_c"][i], df["fin_width"][i], n_channels, t_closure)
 
-        for T, hw, out in ((df["T2"][i], True, ratio_hot), (df["T3"][i], False, ratio_cold)):
-            try:
-                s_therm = calc_thermal_stress_inco(T)
-                s_vm = calc_combined_stress(s_bend, s_therm, s_axial, hw=hw)
-                sy = get_inco_yield(T)
-            except ValueError as e:
-                raise ValueError(f"{e} (T = {T:.0f} K at x = {df['x'][i]*1e3:.1f} mm)") from e
-            out[i] = sy / s_vm if s_vm > 0 else np.inf
+        s_bend_h, s_bend_c = calc_bending_stress_sharp(t_BW, a, dp, thw, tcw, num_cells=30) # correct signs, hot + and cold -
+        radiali, hoopi, radialo, hoopo = calc_thermal_stress_inco_sharp(thw, tcw, ri, ro) # radial inner is zero, both hoop neg, radial inner outer neg
+        # correct signs for all 
+
+        #print(f"Inner Bending Stress: {s_bend_h / 6800} psi")
+        #print(f"Inner Thermal Hoop: { hoopi / 6800} psi")
+        #print('/n')
+    
+        #Arg #1: [stth, ..., ...]
+        #Stress element hot/inner: 
+        stth = hoopi # + s_bend_h # FIX THIS !!!!!
+        srrh = radiali
+        szzh = s_axial
+        hot_lis = [srrh, stth, szzh]
+    
+        #Arg #2: [sttx, ..., ...]
+        #Stress element cold/outer: 
+        sttc = s_bend_c + hoopo
+        srrc = radialo
+        szzc = s_axial
+        cold_lis = [srrc, sttc, szzc]
+
+        hot_comb, cold_comb = calc_combined_stress(hot_lis, cold_lis)
+
+        sy_hot = get_inco_yield(thw) #inner
+        sy_cold = get_inco_yield(tcw) #outer 
+
+        ratio_hot[i] = sy_hot / hot_comb  
+        ratio_cold[i] = sy_cold / cold_comb
 
     return ratio_hot, ratio_cold
 
@@ -123,7 +148,7 @@ def run_stress(n_channels, t_closure, case_dir=None, show=True):
 
     if show:
         plt.show()
-    return hot, cold
+    return hot, cold # use to find max stresses max([abs(max(hot[nominal])), abs(min(hot[nominal]))])
 
 '''
 if __name__ == "__main__":

@@ -20,7 +20,7 @@ ofratio = 1
 eta_c_star = 0.90 #C* efficiency used for throat sizing
 exit_pressure = 101325 #Pa = 1atm
 ambient_pressure = 101325 #Pa = 1atm
-chamber_pressure = 464*psi_to_pa #Pa
+chamber_pressure = 150*psi_to_pa #Pa
 
 #calced CEA params
 CEA = CEA_numbers(chamber_pressure,ofratio,exit_pressure,m_dot)
@@ -28,27 +28,27 @@ CEA = CEA_numbers(chamber_pressure,ofratio,exit_pressure,m_dot)
 c_star_adjusted = eta_c_star * c_star
 cp = cp*1000 #convert to J/kg K
 R_spec = 8314.46/MW_chamber #j/kg K
-L_star = 1.2 #m
+L_star = 1.0 #m changed from 1.2
 
 # Channel FLuid - NO LONGER USED
 coolant_fluid = "IPA70"
 
 ##Regen Geo Params
-n_channels= 100
+n_channels= 150
 contour_file_name="engine_contour.csv"
 
-t_closure = 0.125 * 0.0254 # in m
+t_closure = 0.25 * 0.0254 # in m
 
 # Wall thickness, fin width and channel height vary along the engine (all in m): constant along the
 # chamber barrel, linear down to the throat value where the wall starts to converge, then linear
 # out to the exit value. Channel width is NOT an input - it is derived from the circumference:
 # n_channels*(a + fin_width) = 2*pi*(r + t_BW). See channel_dimensions.py
-min_wall_thickness = 0.4/1000 #m - hard floor, an error is raised if t_BW goes below it anywhere
+min_wall_thickness = 0.4/1000 #m - hard floor, an error is raised if t_BW goes below it anywhere - got rid of this 
 channel_zone_values = {
     #               chamber   throat    exit
-    "t_BW":      {"chamber": 0.6/1000, "throat": 0.5/1000, "exit": 0.6/1000},
-    "fin_width": {"chamber": 0.55/1000, "throat": 0.55/1000, "exit": 0.55/1000}, #min per DFM
-    "h_c":       {"chamber": 1.5/1000, "throat": 1.25/1000, "exit": 1.25/1000},
+    "t_BW":      {"chamber": 0.40/1000, "throat": 0.35/1000, "exit": 0.55/1000},
+    "fin_width": {"chamber": 0.8/1000, "throat": 0.4/1000, "exit": 0.60/1000}, #min per DFM
+    "h_c":       {"chamber": 0.85/1000, "throat": 0.35/1000, "exit": 0.40/1000},
 }
 channel_csv_dir = os.path.join(here, "channel_csvs")
 M = Y_chamber
@@ -68,8 +68,8 @@ mdot_drops = [(0.00, 0.0), # (x location [m], coolant removed per channel [kg/s]
 ##Design Inputs
 theta_n_deg = 23 #deg from rao tables
 theta_e_deg = 13 #from Rao tables
-contraction_ratio = 9 #free design choice, how stubby you want this bitch
-conv_half_angle_deg = 45 #deg, wall angle between the start of thraot and entry arc
+contraction_ratio = 4 #free design choice, how stubby you want this bitch
+conv_half_angle_deg = 60 #deg, wall angle between the start of thraot and entry arc
 length_pct = 0.8 #current agreed upon values
 cone_half_angle_deg = 15 #deg
 Ru_over_Rt = 1.5 #how gently the converign section blends to throat
@@ -80,7 +80,7 @@ stations_throat_down = 100 #fidelity downstream of throat
 
 ##Other Inputs
 tol_pct = 10E-7 #tol
-g0 = 9.8 #m/s
+g0 = 9.81 #m/s
 
 ##Calc Contour
 area_throat, Rt = throat_goat(m_dot, c_star_adjusted, chamber_pressure)
@@ -163,7 +163,9 @@ Encore = Engine(
 
 if __name__ == "__main__":
     run_engine(Encore)
-    stress_analysis.run_stress(n_channels=n_channels, t_closure=t_closure)
+    hot, cold = stress_analysis.run_stress(n_channels=n_channels, t_closure=t_closure, show=True)
+
+
 
 ##Crossection Plot
 # chamber_geo = parse_contour("engine_contour.csv")

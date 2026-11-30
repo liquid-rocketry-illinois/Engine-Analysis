@@ -356,7 +356,7 @@ def T_sat_coolant(P, Tc=508.3, Pc=4.764e6, omega=0.665):
 
 
 # ---- 70% IPA / 30% water coolant: temperature-dependent properties (T in K) ----
-K_COOLANT = 0.14  # W/m-K, held constant
+K_COOLANT = 0.14  # W/m-K, held constant # Make 
 
 def rho_ipa70(T):
     return -0.853*T + 1122                                   # kg/m^3

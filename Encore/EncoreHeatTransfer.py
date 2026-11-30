@@ -127,7 +127,7 @@ def run_graphs(cases, x, p_gas, A=None, T_sat=None, OF=None, mdot=None, n_channe
 
     def arrays(c):
         return {
-            "T1": c["T1"], "T2": c["T2"], "T3": c["T3"], "T_inf": c["T_inf"],
+            "T1": c["T1"], "T2": c["T2"], "T3": c["T3"], "T_inf": c["T_inf"], # M not T1
             "Q": c["Q_fluid"],
             "dP": (c["P_chan"] - p_gas) / psi,
             "P_chan": c["P_chan"] / psi,
@@ -489,5 +489,5 @@ def save_case_csvs(results, setup, out_dir):
             "t_BW": setup.t_BW, "fin_width": setup.fin, "h_c": setup.h_c, "a": setup.a,
             "T1": res["T1"], "T2": res["T2"], "T3": res["T3"], "T_inf": res["T_inf"],
             "Q_fluid_MW_m2": res["Q_fluid"], "P_chan": res["P_chan"],
-            "p_gas": setup.p_gas, "u_fluid": res["u_fluid"],
+            "p_gas": setup.p_gas, "u_fluid": res["u_fluid"], "M" : setup.Mach,
         }).to_csv(os.path.join(out_dir, f"results_{name}.csv"), index=False, float_format="%.8g")
