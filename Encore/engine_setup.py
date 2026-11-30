@@ -5,7 +5,7 @@ import numpy as np
 from geometric_functions import calculate_geometry
 from hot_gas_temp import calculate_parameters, calculate_power
 from gasproperties import calculate_mu_gas, calculate_k_gas, calculate_cp_gas
-from HeatTransferFunct import (pran, T_adiabatic_wall, K_COOLANT, rho_ipa70, mu_ipa70,
+from HeatTransferFunct import (pran, T_adiabatic_wall, K_COOLANT, rho_ipa70, mu_ipa70, k_ipa70,
                                calc_velocity, channel_pressure_drop)
 
 """
@@ -58,7 +58,6 @@ class EngineSetup:
     # coolant
     mdot_chan: np.ndarray         # per-channel coolant flow at each station [kg/s]
     L: np.ndarray                 # length along the coolant path from the exit, for Hauser [m]
-    k_f: float                    # coolant conductivity [W/m-K]
     T_inf_0: float                # coolant temperature entering at the exit end [K]
     # engine
     n_channels: int
@@ -153,7 +152,7 @@ def build_setup(engine, chamber_geo):
         a=a, h_c=h_c, fin=fin, t_BW=t_BW,
         Mach=Mach, T_static=T_static, T_aw=T_aw, p_gas=p_gas,
         mu_gas=mu_gas, k_gas=k_gas, cp_gas=cp_gas, Pr=Pr,
-        mdot_chan=mdot_chan, L=L, k_f=K_COOLANT, T_inf_0=engine.T_inf_0,
+        mdot_chan=mdot_chan, L=L, T_inf_0=engine.T_inf_0,
         n_channels=engine.n_channels, P0=engine.P0, T0=engine.T0, gamma=engine.gamma, R=engine.R,
         c_star=engine.c_star, inj_stiffness=engine.inj_stiffness,
         D_t=chamber_geo["D_t"], A_t=chamber_geo["A_t"], Rc_throat=chamber_geo["Rc_throat_up"],
@@ -174,6 +173,7 @@ def coolant_pressure_profile(setup, T_inf):
     for idx in range(N - 1, 0, -1):
         rho = rho_ipa70(T_inf[idx])
         mu = mu_ipa70(T_inf[idx])
+        k = k_ipa70(T_inf[idx])
         u = calc_velocity(setup.mdot_chan[idx], rho, setup.a[idx], setup.h_c[idx])
         dp = channel_pressure_drop(rho, u, mu, setup.a[idx], setup.h_c[idx], setup.dx)
         P_raw[idx - 1] = P_raw[idx] - dp

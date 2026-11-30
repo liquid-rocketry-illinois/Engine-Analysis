@@ -3,7 +3,7 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from HeatTransferFunct import (rho_ipa70, cp_ipa70, mu_ipa70, calc_velocity, hCoolant, h_bartz,
+from HeatTransferFunct import (rho_ipa70, cp_ipa70, mu_ipa70, k_ipa70,calc_velocity, hCoolant, h_bartz,
                                calculate_kc, RthConv, RthBW, RthFin)
 
 """
@@ -70,8 +70,9 @@ def coolant_state(setup, i, T_inf, nu_scale=1.0):
     rho = rho_ipa70(T_inf)
     cp = cp_ipa70(T_inf)
     mu = mu_ipa70(T_inf)
+    k = k_ipa70(T_inf)
     u = calc_velocity(setup.mdot_chan[i], rho, setup.a[i], setup.h_c[i])
-    h2 = nu_scale * hCoolant(mu, setup.k_f, cp, rho, u, setup.a[i], setup.h_c[i], setup.L[i])
+    h2 = nu_scale * hCoolant(mu, k, cp, rho, u, setup.a[i], setup.h_c[i], setup.L[i])
     return CoolantState(rho, cp, mu, u, h2)
 
 

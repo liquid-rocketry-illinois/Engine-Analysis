@@ -358,6 +358,42 @@ def T_sat_coolant(P, Tc=508.3, Pc=4.764e6, omega=0.665):
 # ---- 70% IPA / 30% water coolant: temperature-dependent properties (T in K) ----
 K_COOLANT = 0.14  # W/m-K, held constant # Make 
 
+
+def k_ipa(T):
+    temps = [291.5, 294.3, 297.0, 299.8, 302.6, 305.4, 308.1, 310.9, 313.7, 316.5, 319.3]
+    ks = [0.1357, 0.1351, 0.1346, 0.1340, 0.1334, 0.1328, 0.1323, 0.1318, 0.1312, 0.1307, 0.1301]
+    if(T>=291.5 and T<=319.3):
+        k = np.interp(T, temps, ks)
+    elif (T<291.5):
+        k = 0.1357 + (291.5 - T) * (0.1357 - 0.1351) / (294.3 - 291.5)
+    else:
+        k = 0.1301 - (T - 319.3) * (0.1307 - 0.1301) / (319.3 - 316.5)
+    return k
+
+def k_water(T):
+    if T < 383.15:
+        T_star = T/300
+        ci = [1.663, -1.7781, 1.1567, -0.432115]
+        di = [-1.15, -3.4, -6.0, -7.6]
+        k = 0
+        for i in range(4):
+            k += ci[i] * T_star**di[i]
+        return k
+    else:
+        return 0.68  # W/m-K, held constant for T >= 383.15 K
+
+def k_ipa70(T):
+    #implementing the Li mixing rule. phi is volume frac and k is thermal conductivity
+    phi_w = 0.3
+    phi_IPA = 0.7
+    k_w = k_water(T)
+    k_IPA = k_ipa(T)
+    k_w_IPA = (2*k_w*k_IPA)/(k_w + k_IPA)
+
+    k = (phi_w**2)*k_w + 2*phi_w*phi_IPA*k_w_IPA + (phi_IPA**2)*k_IPA
+
+    return k
+
 def rho_ipa70(T):
     return -0.853*T + 1122                                   # kg/m^3
 

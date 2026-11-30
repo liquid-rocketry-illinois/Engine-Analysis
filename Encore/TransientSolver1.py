@@ -211,7 +211,7 @@ def march_step(T_wall_old, stations, T_cool_in, P_in, mdot_ch, dt,
         rho, cp, mu = rho_ipa70(Tc), cp_ipa70(Tc), mu_ipa70(Tc)
         v = calc_velocity(mdot, rho, g["a"], g["h_chan"])
         L_cum += g["dx"]
-        h_c = nu_scale * hCoolant(mu, K_COOLANT, cp, rho, v, g["a"], g["h_chan"], L_cum)
+        h_c = nu_scale * hCoolant(mu, k_ipa70(Tc), cp, rho, v, g["a"], g["h_chan"], L_cum)
 
         T_aw_eff = T_ref + ramp * (s["T_aw"] - T_ref)
         h_g_func = lambda T_hw, f=s["h_g_func"]: hg_mult * f(T_hw)

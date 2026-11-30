@@ -17,8 +17,8 @@ from rocketcea.cea_obj import add_new_fuel
 p_c = 220            # chamber pressure [psi]
 r_of = 1.0           # O/F
 Dt_in, De_in = 1.399, 2.4        # throat, exit diameter [in]
-D_casing_in = 5.0                # closure / casing inner diameter [in]
-t_liner_in = 1.0                 # ablative liner thickness [in] (sets the 3 in gas diameter)
+D_casing_in = 4.0                # closure / casing inner diameter [in]
+t_liner_in = 0.5                 # ablative liner thickness [in] (sets the 3 in gas diameter)
 t_casing_in = 0.25               # casing wall thickness [in]
 rc_in = 1.5 * (Dt_in / 2)        # throat radius of curvature (for a rao nozzle) [in]
 
