@@ -432,9 +432,12 @@ def run_engine(engine):
         ani.save(gif_filename, writer="pillow", fps=20)
 
         plt.show()
+        #flip back
+        ax.invert_xaxis()
 
 
     # ---- Steady State Solvers ----
+    
     insulated = solve_all_cases(setup, solve_insulated)
     results = insulated
     if engine.axial_conduction:

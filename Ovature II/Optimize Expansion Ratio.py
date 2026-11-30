@@ -4,7 +4,7 @@ from rocketcea.cea_obj import add_new_fuel
 # ---------------- Inputs ----------------
 dry_mass = 100            # kg
 wet_mass = 120            # kg
-starting_alt = 0 * 0.3048   # ft -> m
+starting_alt = 2000 * 0.3048   # ft -> m
 Pc = 300 * 6894.76        # psi -> Pa
 drag_coeff = 1
 cross_sec_area = 0.01267     # m^2
@@ -137,6 +137,7 @@ best_eps, best_OF, best_alt = gradient_ascent_2d(
     calculate_max_altitude, eps_start, OF_start,
     bounds_x=(2.0, 25.0), bounds_y=(0.8, 2.5),
 )
+best_alt = best_alt - starting_alt
 h_opt = design_alt(best_eps, best_OF)
 cstar = rcea.get_Cstar(Pc=Pc, MR=best_OF)
 Cf = rcea.get_PambCf(Pamb=amb_press(starting_alt), Pc=Pc, MR=best_OF, eps=best_eps)[1]
@@ -145,3 +146,4 @@ TWR = thrust/(wet_mass * g)
 print(f"\neps = {best_eps:.2f}, O/F = {best_OF:.3f}, Pc = {Pc/6894.76:.0f} psi, "
       f"nozzle optimized for {h_opt:.0f} m ({h_opt/0.3048:.0f} ft), "
       f"apogee = {best_alt:.0f} m", f'Liftoff TWR: {TWR:.2f}')
+print(thrust)

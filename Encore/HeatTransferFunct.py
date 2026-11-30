@@ -203,26 +203,31 @@ def hCoolant(mu, kf, cp, rho, v, a, b, L):
     Pr = cp * mu/kf
     Dh = 4 * (a*b) / (2*(a+b))
     Re = rho * v * Dh / mu
-
+    dx = 0.000001
     if not 0.5 <= Pr <= 2000:
         raise ValueError(f"Pr number of {Pr} is out of range for Gnielinski, use different correlation")
 
-    def nu_laminar(Re_):
-        Gz = Re_ * Pr * Dh / L
-        return 3.66 + (0.0668 * Gz)/(1 + 0.04 * Gz**(2/3))
+    def nu_Hausen(Re_):
 
+        def _F(x, Re, Pr, Dh):
+            """x * mean Hausen Nu over length x (= integral of local Nu); F(0) = 0."""
+            if x <= 0:
+                return 0.0
+            Gz = Re * Pr * Dh / x
+            return x * (3.66 + 0.0668*Gz/(1 + 0.04*Gz**(2/3)))
+        
+        return (_F(L + dx, Re_, Pr, Dh) - _F(L , Re_, Pr, Dh)) / dx
+
+    
     def nu_turbulent(Re_):
         f = (0.790*np.log(Re_) - 1.64)**-2          # Petukhov, smooth tube
         return (f/8)*(Re_ - 1000)*Pr / (1 + 12.7*np.sqrt(f/8)*(Pr**(2/3) - 1))
 
-    Re_lam, Re_turb = 2300.0, 4000.0
+    Re_lam = 2300.0
     if Re < Re_lam:
-        Nu = nu_laminar(Re)
-    elif Re > Re_turb:
+        Nu = nu_Hausen(Re)
+    elif Re > Re_lam:
         Nu = nu_turbulent(Re)
-    else:
-        w = (Re - Re_lam)/(Re_turb - Re_lam)
-        Nu = (1 - w)*nu_laminar(Re_lam) + w*nu_turbulent(Re_turb)
 
     return Nu * kf/Dh
 
