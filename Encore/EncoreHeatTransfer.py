@@ -17,6 +17,8 @@ from engine_setup import build_setup, assemble_result
 from thermal_network import solve_station_insulated
 from axial_conduction import solve_axial
 import pandas as pd
+from film_heat_transfer import solve_with_film, size_film_holes, print_film_summary, plot_film, row_spacing_sweep
+from film_holes import print_hole_table
 
 """
 The purpose of this script is to analyze the heat transfer of our regeneratively cooled engine, Encore
@@ -53,7 +55,7 @@ BOUND_COLOR = "gray"
 class Engine:
     def __init__(self, n_channels, c_star, t_BW, P0, T0, contour_file_name,
                  fin_width, h_c, gamma, R, M, T_inf_0, OF, coolant, mdot_true, inj_stiffness=0.20,
-                 min_wall_thickness=None, mdot_drops=None,
+                 min_wall_thickness=None, mdot_drops=None, film_rows=None, film_params=None,
                  axial_conduction=True, axial_max_iter=100, axial_tol=1e-3, transient=False, n_nodes = 10, dt_fine=0.005, dt_coarse=0.02):
         self.n_channels = n_channels            # number of channels
         self.c_star = c_star
@@ -70,6 +72,8 @@ class Engine:
         self.OF = OF                            # OF - ox to fuel ratio by mass - make sure it is up to date with the CEA
         self.coolant = coolant                  # The coolant fluid that is run thru the channels (str) ex:"IPA"
         self.inj_stiffness = inj_stiffness      # required injector dP as a fraction of P0 (0.15-0.25 typical)
+        self.film_rows = film_rows if film_rows is not None else []
+        self.film_params = film_params
         self.min_wall_thickness = min_wall_thickness  # m - hard floor on t_BW, None to skip
         self.mdot_drops = mdot_drops if mdot_drops is not None else [] # mdot_drops: optional list of (x [m], drop [kg/s per channel])
         self.axial_conduction = axial_conduction  # True: solve with axial conduction in the wall
@@ -300,6 +304,15 @@ def run_engine(engine):
     chamber_geo = parse_contour(path)
 
     setup = build_setup(engine, chamber_geo)
+
+    if engine.film_rows:
+        film, film_nom = solve_with_film(setup, engine.film_rows, solve_insulated, params=engine.film_params)
+        print_film_summary(film)
+        print_hole_table(size_film_holes(setup, film_nom, engine.film_rows))
+        row_spacing_sweep(setup, engine.film_rows[0].x, [0.2e-3, 0.4e-3, 0.8e-3],
+                          engine.film_rows[0].n_holes, eta_min=0.5)
+        plot_film(setup, film); plt.show()
+
     x = setup.x
     psi = 6894.76
 

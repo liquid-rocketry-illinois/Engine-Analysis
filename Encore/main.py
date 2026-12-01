@@ -6,6 +6,7 @@ from contour_parser import *
 from EncoreHeatTransfer import Engine, run_engine
 import channel_dims
 import stress_analysis
+from film_holes import size_coolant_holes, print_hole_table
 
 here = os.path.dirname(os.path.abspath(__file__))
 
@@ -46,9 +47,9 @@ t_closure = 0.25 * 0.0254 # in m
 min_wall_thickness = 0.4/1000 #m - hard floor, an error is raised if t_BW goes below it anywhere - got rid of this 
 channel_zone_values = {
     #               chamber   throat    exit
-    "t_BW":      {"chamber": 0.40/1000, "throat": 0.35/1000, "exit": 0.55/1000},
+    "t_BW":      {"chamber": 0.4/1000, "throat": 0.4/1000, "exit": 0.55/1000},
     "fin_width": {"chamber": 0.8/1000, "throat": 0.4/1000, "exit": 0.60/1000}, #min per DFM
-    "h_c":       {"chamber": 0.85/1000, "throat": 0.35/1000, "exit": 0.40/1000},
+    "h_c":       {"chamber": 0.85/1000, "throat": 0.4/1000, "exit": 0.4/1000},
 }
 channel_csv_dir = os.path.join(here, "channel_csvs")
 M = Y_chamber
@@ -62,8 +63,20 @@ axial_tol = 1e-8 #convergence tolerance, applied to BOTH residual norms: r1 [W] 
 
 #Film Cooling Inputs - Only analyize the channel with a film cooling hole
 
-mdot_drops = [(0.00, 0.0), # (x location [m], coolant removed per channel [kg/s])
-              (0.00,  0.00)] # Just example values for now
+
+#Film Cooling Inputs - coolant bled out of each channel through holes
+
+hole_Cd = 0.65          # sharp-edged orifice discharge coefficient
+holes_per_channel = 1     # identical holes per channel at each x                      
+
+from film_heat_transfer import FilmRow, FilmParams, rows_to_mdot_drops
+film_rows = [
+    FilmRow(x=-0.01, mdot_hole=0.12e-3, n_holes=n_channels//2),  
+    FilmRow(x=0.0, mdot_hole=0.12e-3, n_holes=n_channels//2),   # row 3: even channels
+    FilmRow(x=0.01, mdot_hole=0.12e-3, n_holes=n_channels//2)
+]
+film_params = FilmParams(entrain_eff=0.6)
+mdot_drops = rows_to_mdot_drops(film_rows, n_channels)
 
 ##Design Inputs
 theta_n_deg = 23 #deg from rao tables
@@ -149,6 +162,8 @@ Encore = Engine(
     inj_stiffness=inj_stiffness,
     min_wall_thickness=min_wall_thickness,
     mdot_drops=mdot_drops,
+    film_rows=film_rows,
+    film_params=film_params,
     
     # Mode Configuration:
     axial_conduction=False,   # Must be False when transient=True
@@ -163,6 +178,13 @@ Encore = Engine(
 
 if __name__ == "__main__":
     run_engine(Encore)
+
+    mdot_cool_in = m_dot / (ofratio + 1)               # all fuel goes through the channels
+    mdot_bled = sum(r.mdot_row for r in film_rows)      # total out of every hole in every row
+    mdot_cool_exit = mdot_cool_in - mdot_bled
+    print(f"Total coolant at channel exit (all {n_channels} channels): {mdot_cool_exit:.4f} kg/s "
+          f"(inlet {mdot_cool_in:.4f} kg/s, bled {mdot_bled:.4f} kg/s)")
+
     hot, cold = stress_analysis.run_stress(n_channels=n_channels, t_closure=t_closure, show=True)
 
 
