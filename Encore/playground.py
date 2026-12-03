@@ -1,6 +1,6 @@
 # Playground used to test functions 
 
-from stress_funcs import * 
+from encore.stress import *
 
 # test vals 
 t_BW = 1/1000 # m

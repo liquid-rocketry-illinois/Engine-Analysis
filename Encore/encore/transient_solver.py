@@ -1,6 +1,5 @@
 """
-Transient wall-temperature solver for a regeneratively cooled engine (standalone, not yet wired
-into the Engine class).
+Transient wall-temperature solver for the regen channels (run from heat_transfer.run_transient_analysis).
 
 Model, per channel, per axial station:
     T_aw --G_g-- N0 --G_1-- N1 -- ... -- N_N --(G_conv + G_fin)-- T_cool
@@ -10,45 +9,22 @@ the temperature dependent properties, and the coolant treated as quasi-steady: a
 is marched from its inlet through the stations in FLOW order.
 
 NOTE on names: here h_c is the COOLANT heat transfer coefficient [W/m^2K] and h_chan is the channel
-height [m]. (In the Engine class, h_c is the channel height.)
+height [m]. (In Engine / EngineSetup, h_c is the channel height.)
+NOTE on order: the station list, the wall history and every *_final array marked "flow order" run
+from the nozzle exit to the injector, i.e. reversed x order. to_x_order() turns them back.
 """
 import numpy as np
 from scipy.linalg import solve_banded
-from HeatTransferFunct import *     # RthBW, RthFin, RthConv, calculate_kc, hCoolant, coolant properties, ...
 
-RHO_INCO = 8190.0   # kg/m^3, held at the cold value (mass is conserved)
+from .coolant_props import rho_ipa70, cp_ipa70, mu_ipa70, k_ipa70, T_sat_coolant
+from .correlations import (RthBW, RthConv, RthFin, calc_velocity, channel_pressure_drop, h_bartz,
+                           hCoolant, update_temp)
+from .materials import RHO_INCO, MATERIAL_LIMIT_K, SOLIDUS_K, calculate_kc, cp_inco
 
 
 # =====================================================================================================
 # Step 1: wall mesh and capacitances
 # =====================================================================================================
-def cp_inco(T):
-    """
-    Specific heat of Inconel 718 [J/kg-K] at temperature T [K] (scalar or array).
-
-    Source: J. Phys.: Conf. Ser. 1382 (2019) 012175, doi:10.1088/1742-6596/1382/1/012175
-            (XXXV Siberian Thermophysical Seminar), Eqs. (1)-(3), fitted in J/(g K), x1000 here.
-      298-800 K   : 0.362 + 2.118e-4 T
-      800-900 K   : -0.946 + 2.95e-3 T - 1.379e-6 T^2
-      1070-1361 K : 0.639 - 3.355e-6 T
-    900-1070 K (solid-state phase transformation region, no fit given): linear bridge between
-      the end values of Eq.(2) and Eq.(3); the transformation enthalpy is NOT included.
-    Clamped to the end values outside 298-1361 K (solidus is 1537.65 K per the paper's Table 1).
-    """
-    T = np.clip(np.asarray(T, dtype=float), 298.0, 1361.0)
-
-    c1 = lambda t: 1000.0*(0.362 + 2.118e-4*t)
-    c2 = lambda t: 1000.0*(-0.946 + 2.95e-3*t - 1.379e-6*t**2)
-    c3 = lambda t: 1000.0*(0.639 - 3.355e-6*t)
-
-    c900, c1070 = c2(900.0), c3(1070.0)
-    bridge = c900 + (c1070 - c900)*(T - 900.0)/(1070.0 - 900.0)
-
-    cp = np.where(T < 800.0, c1(T),
-         np.where(T <= 900.0, c2(T),
-         np.where(T < 1070.0, bridge, c3(T))))
-    return cp if cp.ndim else float(cp)
-
 def wall_radii(r_hot, t_BW, N):
     """Radii of the N+1 nodes across the wall, r[0] = hot face, r[N] = coolant-side face (N equal layers)."""
     return r_hot + np.linspace(0.0, t_BW, N + 1)
@@ -292,7 +268,7 @@ def inlet_pressure(stations, mdot_ch, T_cool_in, P0, inj_stiffness=0.20):
 # =====================================================================================================
 # Step 7: the time loop
 # =====================================================================================================
-DEFAULT_LIMITS = {"material limit (925 K)": 925.0, "solidus (1537.65 K)": 1537.65}
+DEFAULT_LIMITS = {"material limit (925 K)": MATERIAL_LIMIT_K, "solidus (1537.65 K)": SOLIDUS_K}
 
 def run_transient(stations, order, T_cool_in, P_in, mdot_ch, n_nodes=10, T_init=300.0,
                   t_end=2.0, dt_fine=1e-3, t_fine=0.1, dt_coarse=5e-3, t_ramp=0.0,

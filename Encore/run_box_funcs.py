@@ -1,15 +1,12 @@
-import numpy as np 
-from HeatTransferFunct import rho_ipa70, mu_ipa70, calc_velocity, channel_pressure_drop
-from scipy.optimize import root
-from main import ofratio, m_dot, chamber_pressure, inj_stiffness, eta_c_star, exit_pressure
-from rocketcea.cea_obj_w_units import CEA_Obj
-from contour_parser import parse_contour
-import os
-import matplotlib.pyplot as plt
-from engine_setup import build_setup
-import main
+# Functions used by run_box.py
 
-# File where functions used in run_box.py are stored 
+import numpy as np
+
+from encore.combustion import cea_object
+from encore.coolant_props import rho_ipa70, mu_ipa70
+from encore.correlations import calc_velocity, channel_pressure_drop
+from main import ofratio, m_dot, chamber_pressure, inj_stiffness, eta_c_star, exit_pressure
+
 
 Cd = 0.7
 
@@ -126,7 +123,7 @@ def get_dp_inj_ox(md):
 
 def calc_cstar(Pc, mdf, mdo):
 
-    rcea = CEA_Obj(oxName = 'LOX',fuelName = 'IPA70',cstar_units='m/s',pressure_units='Pa',temperature_units='K',sonic_velocity_units='m/s',specific_heat_units='kJ/kg-K')
+    rcea = cea_object()
 
     cstar = rcea.get_Cstar(Pc, (mdo/mdf))
     c_star_adjusted = eta_c_star * cstar
@@ -142,7 +139,7 @@ def calc_thrust(p_c, r_of, mdot):
     mdot that the engine runs at
     '''
 
-    rcea = CEA_Obj(oxName = 'LOX',fuelName = 'IPA70',cstar_units='m/s',pressure_units='Pa',temperature_units='K',sonic_velocity_units='m/s',specific_heat_units='kJ/kg-K')
+    rcea = cea_object()
     eps = rcea.get_eps_at_PcOvPe(Pc=p_c,MR=r_of,PcOvPe=p_c/exit_pressure)
     #t_c = rcea.get_Temperatures(Pc=p_c, MR=r_of,eps=eps)[0] # keep this it will be used 
     #print(f'Chamber Temp {t_c} K')
@@ -197,4 +194,3 @@ def get_dp_chans(mdot_total, setup, T_inf=None, return_profile=False): # input t
 
 
 #------------------------------------------------------------------------------------------------------------------------------------------------------
-

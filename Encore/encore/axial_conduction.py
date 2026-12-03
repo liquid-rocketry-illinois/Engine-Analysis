@@ -1,13 +1,5 @@
-from dataclasses import dataclass
-
-import numpy as np
-
-from HeatTransferFunct import cp_ipa70
-from thermal_network import coolant_state, bartz_h, wall_network
-from engine_setup import assemble_result
-
 """
-The purpose of this script is to solve the regen channel heat transfer WITH axial conduction in the
+The purpose of this module is to solve the regen channel heat transfer WITH axial conduction in the
 chamber wall, by coupling the mid-wall node of every station to its neighbours.
 
 THE METHOD
@@ -73,6 +65,15 @@ Axial conduction path = the full pitch of one channel plus one fin, times the wa
 Gax between two stations is the two half-cells in series, each with its own k, pitch and thickness,
 which is k*(a + fin)*t_BW/dx wherever those are uniform
 """
+
+from dataclasses import dataclass
+
+import numpy as np
+
+from .coolant_props import cp_ipa70
+from .engine_setup import assemble_result
+from .thermal_network import coolant_state, bartz_h, wall_network
+
 
 
 @dataclass

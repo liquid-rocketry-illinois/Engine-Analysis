@@ -1,11 +1,5 @@
-import os
-import sys
-
-import numpy as np
-import pandas as pd
-
 """
-The purpose of this script is to turn the x-r contour table written by dxf_reader.py into every
+The purpose of this module is to turn the x-r contour csv (written by contour_design.export_csv) into every
 geometric quantity the rest of the analysis needs - first and foremost the area profile A(x),
 then the throat, the area ratios, the chamber dimensions, the volumes and the wetted areas.
 
@@ -41,6 +35,12 @@ The throat is the single minimum-radius vertex. A contour with a flat throat sec
 the first vertex of it.
 Units are whatever the CSV is in
 """
+
+import os
+
+import numpy as np
+import pandas as pd
+
 
 FLAT_SLOPE_TOL = 1e-3  # |dr/dx| under this counts as a cylindrical wall (0.06 deg)
 
@@ -266,18 +266,3 @@ def summarize(geo, path=""):
     print(f"  chamber   V {geo['V_chamber'] * cm3:9.2f}   S {geo['S_chamber'] * cm2:9.2f}")
     print(f"  nozzle    V {geo['V_nozzle'] * cm3:9.2f}   S {geo['S_nozzle'] * cm2:9.2f}")
     print(f"  total     V {geo['V_total'] * cm3:9.2f}   S {geo['S_total'] * cm2:9.2f}")
-
-
-def main():
-    here = os.path.dirname(os.path.abspath(__file__))
-    path = sys.argv[1] if len(sys.argv) > 1 else os.path.join(here, "engine_contour.csv")
-    if not os.path.isfile(path):
-        sys.exit(f"no such file: {path}")
-
-    geo = parse_contour(path)
-    summarize(geo, path)
-    return geo
-
-
-if __name__ == "__main__":
-    main()

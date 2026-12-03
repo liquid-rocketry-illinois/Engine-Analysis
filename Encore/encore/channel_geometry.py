@@ -1,30 +1,10 @@
-import os
-import sys
-
-import numpy as np
-import pandas as pd
-import matplotlib.pyplot as plt
-
-from contour_parser import parse_contour
-
 """
-The purpose of this script is to generate the regen channel dimension profiles that vary along the
-engine axis, check that they are physically valid, write one CSV per dimension, and plot them all.
+Regen channel geometry along the engine.
 
-INPUTS (edit the USER INPUTS block below; all lengths in METERS)
-------
-CONTOUR_FILE            : contour csv (columns x, r in meters) as written by main.py
-N_CHANNELS              : number of channels around the circumference (constant along x)
-MIN_WALL_THICKNESS_M    : hard floor on t_BW - the script raises an error if any station is below it
-MIN_CHANNEL_WIDTH_M     : optional hard floor on channel width (None to skip)
-ZONE_VALUES_M          : t_BW, fin_width and h_c at the chamber, throat and exit (diverging) zones
-
-OUTPUTS
--------
-Written : t_BW.csv, fin_width.csv, channel_height.csv, channel_width.csv in OUTPUT_DIR.
-          Two columns each: x [m] and the value [m], same station grid as the contour csv, so
-          they can be read straight back into the SI-based analysis code.
-Shown   : one plot of all four dimensions vs axial position, in millimeters, with the contour behind
+    generate(...)            build the t_BW / fin_width / h_c profiles from the zone values, check them,
+                             write one csv per dimension (the plot is plotting.plot_channel_dimensions)
+    load_profile(spec, x)    a dimension on the stations x, from a constant or one of those csvs
+    calculate_geometry(...)  channel width a (and fin perimeter / area) from the circumference closure
 
 HOW THE PROFILES ARE BUILT
 --------------------------
@@ -37,8 +17,7 @@ t_BW, fin_width, h_c are piecewise linear in x:
 Channel width is NOT free. With a constant channel count the geometry has to close around the
 circumference at every station:
     n * (a + fin_width) = 2*pi*(r + t_BW)
-so a is derived from the other dimensions and the local radius, the same relation
-geometric_functions.calculate_geometry uses (which assumes a constant t_BW and fin_width).
+so a is derived from the other dimensions and the local radius.
 
 ASSUMPTIONS
 -----------
@@ -48,23 +27,12 @@ The constant-radius barrel is found by contour_parser; if there is none, the "ch
 just the first station
 """
 
-# ============================== USER INPUTS (meters) ==============================
-CONTOUR_FILE = "engine_contour.csv"
-N_CHANNELS = 80
+import os
 
-MIN_WALL_THICKNESS_M = 0.00075
-MIN_CHANNEL_WIDTH_M = None       # e.g. 0.0006 for a DFM limit, None to skip
+import numpy as np
+import pandas as pd
 
-ZONE_VALUES_M = {
-    #               chamber   throat    exit
-    "t_BW":      {"chamber": 0.0013, "throat": 0.0010, "exit": 0.0011},
-    "fin_width": {"chamber": 0.0008, "throat": 0.0005, "exit": 0.0005},
-    "h_c":       {"chamber": 0.0020, "throat": 0.0015, "exit": 0.0018},
-}
-
-OUTPUT_DIR = "channel_csvs"
-SHOW_PLOT = True
-# ==================================================================================
+from .contour_parser import parse_contour
 
 M_TO_MM = 1000.0
 FILENAMES = {
@@ -81,6 +49,38 @@ LABELS = {
 }
 
 
+# =====================================================================================================
+# Channel width from the circumference
+# =====================================================================================================
+def calculate_geometry(A, x, n_channels, wall_th, fin_width):
+    """
+    Channel width w_c [m] at every station: the outer circumference 2*pi*(r + wall_th) is split
+    between n_channels fins of width fin_width and n_channels channels, which share what is left.
+    wall_th and fin_width are scalars or per-station arrays.
+
+    Returns (w_c, P_fin, Ac_fin): channel width, fin perimeter and fin cross-section area.
+    """
+    dx = x[1] - x[0]
+    A = np.asarray(A, float)
+    r = np.sqrt(A/np.pi)
+    wall_th = np.broadcast_to(np.asarray(wall_th, float), r.shape)
+    fin_width = np.broadcast_to(np.asarray(fin_width, float), r.shape)
+    outer_circumference = 2*np.pi*(r + wall_th)
+    w_c = (outer_circumference - n_channels * fin_width) / n_channels
+
+    if np.any(w_c <= 0):
+        i = int(np.argmin(w_c))
+        raise ValueError(f"{n_channels} fins of {fin_width[i]*1e3:.2f} mm don't fit around the circumference at "
+                         f"x = {np.asarray(x)[i]*1e3:.1f} mm - reduce n_channels or fin_width, or raise the wall thickness there")
+    P_fin = 2*dx + 2*fin_width
+    Ac_fin = dx*fin_width
+
+    return w_c, P_fin, Ac_fin
+
+
+# =====================================================================================================
+# Profiles
+# =====================================================================================================
 def load_profile(spec, x, name="profile"):
     """A per-station array [m] on the stations `x`, from either a constant or a generated csv.
 
@@ -134,7 +134,10 @@ def build_profiles(geo, zone_values_m, n_channels):
 
 
 def validate(x, prof, zone_values_m, t_min_m, a_min_m):
-    """Collect every problem, then raise once so all of them are visible together."""
+    """Collect every problem, then raise once so all of them are visible together.
+
+    NOTE: the minimum wall thickness check (t_min_m) is switched off for now.
+    """
     errors = []
 
     for key, zones in zone_values_m.items():
@@ -145,11 +148,6 @@ def validate(x, prof, zone_values_m, t_min_m, a_min_m):
     def worst(arr, bad_mask):
         i = int(np.argmin(np.where(bad_mask, arr, np.inf)))
         return f"worst {arr[i] * M_TO_MM:.4f} mm at x = {x[i] * M_TO_MM:.1f} mm, {bad_mask.sum()} stations"
-
-    bad = prof["t_BW"] < t_min_m
-    if bad.any():
-        #errors.append(f"t_BW below the minimum {t_min_m * M_TO_MM:.4f} mm ({worst(prof['t_BW'], bad)})")
-        abcd = 0
 
     for key in ("fin_width", "h_c"):
         bad = prof[key] <= 0
@@ -178,75 +176,16 @@ def write_csvs(x, prof, out_dir):
         print(f"  wrote {path}")
 
 
-def plot_profiles(geo, prof, breaks, save_path=None):
-    x_mm = geo["x"] * M_TO_MM
-    fig, ax = plt.subplots(figsize=(11, 5.5))
+def generate(contour_path, n_channels, zone_values_m, out_dir, min_wall_m=None, min_channel_m=None):
+    """Build, validate and write the channel profiles.
 
-    # distinct styles so two dimensions with equal values can't hide each other
-    styles = {"t_BW": ("-", None), "fin_width": ("--", None), "h_c": ("-.", None), "a": ("-", None)}
-    for key in ("t_BW", "fin_width", "h_c", "a"):
-        ax.plot(x_mm, prof[key] * M_TO_MM, lw=2, ls=styles[key][0], label=LABELS[key])
-
-    for xb, name in zip(breaks, ("convergence starts", "throat")):
-        ax.axvline(xb * M_TO_MM, color="gray", ls="--", lw=0.8)
-        ax.text(xb * M_TO_MM, ax.get_ylim()[1], f" {name}", va="top", fontsize=8, color="gray")
-
-    # contour behind, on its own hidden axis, same trick as the heat-transfer plots
-    ax_r = ax.twinx()
-    r_mm = geo["r"] * M_TO_MM
-    ax_r.fill_between(x_mm, r_mm, 0, color="lightgray", alpha=0.15)
-    ax_r.plot(x_mm, r_mm, color="gray", lw=0.8, alpha=0.4, ls=":")
-    ax_r.set_ylim(0, r_mm.max() * 2)
-    ax_r.set_yticks([])
-
-    ax.set_zorder(ax_r.get_zorder() + 1)
-    ax.patch.set_visible(False)
-    ax.set_xlabel("Axial position x [mm]")
-    ax.set_ylabel("Dimension [mm]")
-    ax.set_title("Regen channel dimensions along the engine")
-    ax.grid(True, lw=0.5, alpha=0.3)
-    ax.legend(frameon=False)
-    fig.tight_layout()
-    if save_path:
-        fig.savefig(save_path, dpi=150)
-    return fig
-
-
-def generate(contour_path, n_channels=N_CHANNELS, zone_values_m=ZONE_VALUES_M,
-             min_wall_m=MIN_WALL_THICKNESS_M, min_channel_m=MIN_CHANNEL_WIDTH_M,
-             out_dir=OUTPUT_DIR, plot=True):
-    """Build, validate, write and plot. Returns (x, profiles) in meters."""
+    Returns (geo, profiles, breaks): the parsed contour, the four dimension arrays [m] and the
+    (convergence start, throat) x positions, everything plotting.plot_channel_dimensions needs.
+    """
     geo = parse_contour(contour_path)
-    zone_m = zone_values_m
-    a_min_m = min_channel_m
-
-    prof, breaks = build_profiles(geo, zone_m, n_channels)
-    validate(geo["x"], prof, zone_m, min_wall_m, a_min_m)
+    prof, breaks = build_profiles(geo, zone_values_m, n_channels)
+    validate(geo["x"], prof, zone_values_m, min_wall_m, min_channel_m)
 
     print(f"All checks passed ({len(geo['x'])} stations, n_channels = {n_channels})")
     write_csvs(geo["x"], prof, out_dir)
-
-    if plot:
-        plot_profiles(geo, prof, breaks, save_path=os.path.join(out_dir, "channel_dimensions.png"))
-    return geo["x"], prof
-
-
-def main():
-    here = os.path.dirname(os.path.abspath(__file__))
-    path = sys.argv[1] if len(sys.argv) > 1 else os.path.join(here, CONTOUR_FILE)
-    if not os.path.isfile(path):
-        sys.exit(f"no such file: {path}")
-
-    out_dir = os.path.join(here, OUTPUT_DIR)
-    x, prof = generate(path, out_dir=out_dir)
-
-    print("\n              min [mm]   max [mm]")
-    for key in ("t_BW", "fin_width", "h_c", "a"):
-        print(f"  {key:<10} {prof[key].min() * M_TO_MM:9.4f}  {prof[key].max() * M_TO_MM:9.4f}")
-
-    if SHOW_PLOT:
-        plt.show()
-
-
-if __name__ == "__main__":
-    main()
+    return geo, prof, breaks

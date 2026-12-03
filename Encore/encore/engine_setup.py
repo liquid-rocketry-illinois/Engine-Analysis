@@ -1,29 +1,10 @@
-from dataclasses import dataclass
-
-import numpy as np
-
-from geometric_functions import calculate_geometry
-from hot_gas_temp import calculate_parameters, calculate_power
-from gasproperties import calculate_mu_gas, calculate_k_gas, calculate_cp_gas
-from HeatTransferFunct import (pran, T_adiabatic_wall, K_COOLANT, rho_ipa70, mu_ipa70, k_ipa70,
-                               calc_velocity, channel_pressure_drop)
-
 """
-The purpose of this script is to do everything that has to happen ONCE before either heat transfer
-solver (axially insulated or axial conduction) runs: parse the engine into per-station arrays,
-work out the coolant flow at every station, and, afterwards, turn a solver's temperatures into the
-result dict that the printing and plotting code reads.
+Everything that happens ONCE before any heat transfer solver runs.
 
-INPUTS
-------
-engine        : EncoreHeatTransfer.Engine (inputs: n_channels, P0, T0, gamma, R, M, OF, ...)
-chamber_geo   : dict from contour_parser.parse_contour
-
-OUTPUTS
--------
-build_setup           -> EngineSetup, every per-station array a solver needs (all SI)
-coolant_pressure_profile -> channel pressure at every station, from a coolant temperature profile
-assemble_result       -> the result dict (same keys for both solvers)
+    Engine                    the engine inputs (built in main.py)
+    build_setup(engine, geo)  -> EngineSetup, every per-station array a solver needs (all SI)
+    coolant_pressure_profile  channel pressure at every station, from a coolant temperature profile
+    assemble_result           the result dict every steady solver returns (same keys for all)
 
 ASSUMPTIONS
 -----------
@@ -32,6 +13,66 @@ Gas transport properties (and so Pr and the recovery factor) are evaluated once 
 Coolant flows from the exit (x[-1]) to the injector (x[0]), so the arrays are marched with
 decreasing index
 """
+
+from dataclasses import dataclass
+
+import numpy as np
+
+from .channel_geometry import calculate_geometry, load_profile
+from .combustion import calculate_mu_gas, calculate_k_gas, calculate_cp_gas
+from .coolant_props import rho_ipa70, mu_ipa70
+from .correlations import pran, T_adiabatic_wall, calc_velocity, channel_pressure_drop
+from .isentropic import calculate_parameters, calculate_power
+
+
+class Engine:
+    """The engine inputs. Channel dimensions (t_BW, fin_width, h_c) are a constant [m] or a csv path."""
+
+    def __init__(self, n_channels, c_star, t_BW, P0, T0, contour_file_name,
+                 fin_width, h_c, gamma, R, M, T_inf_0, OF, mdot_true, inj_stiffness=0.20,
+                 min_wall_thickness=None, mdot_drops=None, film_rows=None, film_params=None,
+                 axial_conduction=True, axial_max_iter=100, axial_tol=1e-3,
+                 transient=False, n_nodes=10, dt_fine=0.005, dt_coarse=0.02,
+                 t_end=5.0, T_wall_init=300.0):
+        self.n_channels = n_channels            # number of channels
+        self.c_star = c_star                    # m/s
+        self.t_BW = t_BW                        # m or csv path - bottom wall thickness
+        self.P0 = P0                            # Pa - chamber/stagnation pressure
+        self.T0 = T0                            # K - chamber/stagnation temperature
+        self.contour_file_name = contour_file_name
+        self.fin_width = fin_width              # m or csv path - fin width per DFM or structural requirements
+        self.h_c = h_c                          # m or csv path - channel height (AKA b)
+        self.gamma = gamma
+        self.R = R                              # J/kg K - specific gas constant for our molecular weights
+        self.M = M                              # chamber gas mass fractions, {species: Y} from CEA
+        self.T_inf_0 = T_inf_0                  # K - coolant temperature entering at the nozzle exit
+        self.OF = OF                            # ox to fuel ratio by mass - keep it in step with the CEA
+        self.mdot_true = mdot_true              # kg/s - total propellant flow
+        self.inj_stiffness = inj_stiffness      # required injector dP as a fraction of P0 (0.15-0.25 typical)
+        self.min_wall_thickness = min_wall_thickness  # m - floor on t_BW (check currently switched off)
+        self.mdot_drops = mdot_drops if mdot_drops is not None else []  # [(x [m], kg/s removed per channel)]
+        self.film_rows = film_rows if film_rows is not None else []
+        self.film_params = film_params
+        # steady solver
+        self.axial_conduction = axial_conduction  # True: solve with axial conduction in the wall
+        self.axial_max_iter = axial_max_iter    # iteration cap for the axial conduction solve
+        self.axial_tol = axial_tol              # convergence tolerance on both residual norms
+        # transient solver
+        self.transient = transient
+        self.n_nodes = n_nodes                  # wall nodes per station
+        self.dt_fine = dt_fine                  # s, time step for the first 20 steps
+        self.dt_coarse = dt_coarse              # s, time step after that
+        self.t_end = t_end                      # s, simulated burn time
+        self.T_wall_init = T_wall_init          # K, uniform wall temperature at t = 0
+
+        if self.transient and self.axial_conduction:
+            raise ValueError("Cannot run transient and axial_conduction together. Set one to False.")
+
+    def channel_profiles(self, x):
+        """t_BW, fin_width and h_c [m] at every station x, whether they were given as constants or csvs."""
+        return {"t_BW": load_profile(self.t_BW, x, "t_BW"),
+                "fin_width": load_profile(self.fin_width, x, "fin_width"),
+                "h_c": load_profile(self.h_c, x, "h_c")}
 
 
 @dataclass
@@ -49,7 +90,7 @@ class EngineSetup:
     # hot gas
     Mach: np.ndarray
     T_static: np.ndarray          # static gas temperature [K]
-    T_aw: np.ndarray              # adiabatic wall temperature [K] 
+    T_aw: np.ndarray              # adiabatic wall temperature [K] (film cooling replaces this)
     p_gas: np.ndarray             # static gas pressure [Pa]
     mu_gas: float
     k_gas: float
@@ -57,7 +98,7 @@ class EngineSetup:
     Pr: float
     # coolant
     mdot_chan: np.ndarray         # per-channel coolant flow at each station [kg/s]
-    L: np.ndarray                 # length along the coolant path from the exit, for Hauser [m]
+    L: np.ndarray                 # length along the coolant path from the exit, for Hausen [m]
     T_inf_0: float                # coolant temperature entering at the exit end [K]
     # engine
     n_channels: int
@@ -81,13 +122,10 @@ class EngineSetup:
 
 
 def load_channel_dims(engine, x):
-    """t_BW, fin_width and h_c arrays [m] on the stations x, with the minimum wall thickness enforced."""
+    """t_BW, fin_width and h_c arrays [m] on the stations x.
+    NOTE: the engine.min_wall_thickness check is switched off for now."""
     prof = engine.channel_profiles(x)
-    t_BW, fin, h_c = prof["t_BW"], prof["fin_width"], prof["h_c"]
-    if engine.min_wall_thickness is not None and t_BW.min() < engine.min_wall_thickness:
-        i = int(np.argmin(t_BW))
-        #raise ValueError(f"t_BW = {t_BW[i]*1e3:.3f} mm at x = {x[i]*1e3:.1f} mm is below the "f"minimum wall thickness of {engine.min_wall_thickness*1e3:.3f} mm")
-    return t_BW, fin, h_c
+    return prof["t_BW"], prof["fin_width"], prof["h_c"]
 
 
 def map_coolant_drops(engine, x):
@@ -138,7 +176,7 @@ def build_setup(engine, chamber_geo):
     Pr = pran(cp_gas, mu_gas, k_gas)
     T_aw = T_adiabatic_wall(T_static, Mach, engine.gamma, Pr)
 
-    mdot_f = engine.mdot_true / (engine.OF + 1) # FIX ME
+    mdot_f = engine.mdot_true / (engine.OF + 1)    # all of the fuel goes through the channels
     mdot_f_c = mdot_f / engine.n_channels
     drop_at = map_coolant_drops(engine, x)
     mdot_chan = per_channel_mdot(x, mdot_f_c, drop_at)
@@ -173,7 +211,6 @@ def coolant_pressure_profile(setup, T_inf):
     for idx in range(N - 1, 0, -1):
         rho = rho_ipa70(T_inf[idx])
         mu = mu_ipa70(T_inf[idx])
-        k = k_ipa70(T_inf[idx])
         u = calc_velocity(setup.mdot_chan[idx], rho, setup.a[idx], setup.h_c[idx])
         dp = channel_pressure_drop(rho, u, mu, setup.a[idx], setup.h_c[idx], setup.dx)
         P_raw[idx - 1] = P_raw[idx] - dp
@@ -184,18 +221,20 @@ def coolant_pressure_profile(setup, T_inf):
 
 
 def assemble_result(setup, T2, T3, T_inf, Q_chan, u_fluid, **extras):
-    """The result dict both solvers return, so printing and plotting do not care which one ran.
+    """The result dict every steady solver returns, so printing and plotting do not care which one ran.
 
     T2, T3  : gas-side and coolant-side wall temperature [K]
     T_inf   : coolant bulk temperature [K]
     Q_chan  : heat into the coolant, per channel [W], at every station
     u_fluid : coolant velocity [m/s]
     extras  : anything solver specific (T_wall, history, ...), stored as given
+
+    NOTE: "T1" is the hot-gas STATIC temperature (not T_aw).
     """
     pitch_hot = 2 * np.pi * setup.r / setup.n_channels     # hot-wall width per channel [m]
     P_chan, loss, start = coolant_pressure_profile(setup, T_inf)
 
-    result = {"T1": np.asarray(setup.T_static), "T2": np.asarray(T2), "T3": np.asarray(T3), #BIG CHANGE HERE 
+    result = {"T1": np.asarray(setup.T_static), "T2": np.asarray(T2), "T3": np.asarray(T3),
               "T_inf": np.asarray(T_inf),
               "Q_fluid": np.asarray(Q_chan) / (pitch_hot * setup.dx) / 1e6,    # heat flux [MW/m^2]
               "P_chan": P_chan, "u_fluid": np.asarray(u_fluid),

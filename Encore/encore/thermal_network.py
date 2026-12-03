@@ -1,16 +1,8 @@
-from collections import namedtuple
-from dataclasses import dataclass
-
-import numpy as np
-
-from HeatTransferFunct import (rho_ipa70, cp_ipa70, mu_ipa70, k_ipa70,calc_velocity, hCoolant, h_bartz,
-                               calculate_kc, RthConv, RthBW, RthFin)
-
 """
-The purpose of this script is the physics of ONE station of the regen channel: the coolant state,
-the hot-gas heat transfer coefficient, and the thermal resistance network between the hot gas
-and the coolant. Both the axially insulated solve and the axial conduction solve use it, so the
-two can never disagree about what a resistance is.
+The physics of ONE station of the regen channel: the coolant state, the hot-gas heat transfer
+coefficient, and the thermal resistance network between the hot gas and the coolant. Both the
+axially insulated solve (solve_insulated, at the bottom) and the axial conduction solve use it, so
+the two can never disagree about what a resistance is.
 
 THE NETWORK AT ONE STATION (see the resistance diagram)
 -------------------------------------------------------
@@ -32,6 +24,17 @@ ASSUMPTIONS
 Rectangular channels, per-channel quantities (one channel plus one fin)
 Gas properties are constant along the engine (set once in engine_setup)
 """
+
+from collections import namedtuple
+from dataclasses import dataclass
+
+import numpy as np
+
+from .coolant_props import rho_ipa70, cp_ipa70, mu_ipa70, k_ipa70
+from .correlations import calc_velocity, hCoolant, h_bartz, RthConv, RthBW, RthFin
+from .engine_setup import assemble_result
+from .materials import calculate_kc
+
 
 T2_TOL = 1e-3   # K, tolerance of the per-station T2 iteration in the axially insulated solve
 
@@ -104,7 +107,7 @@ def solve_station_insulated(setup, i, T_inf, nu_scale=1.0, bartz_scale=1.0, tol=
     wall face temperatures, the heat into the coolant per channel [W], the coolant velocity and cp.
     """
     fl = coolant_state(setup, i, T_inf, nu_scale)
-    T_aw = setup.T_aw[i]                                   #MAKING A HUGE CHANGE -> set back to T_aw
+    T_aw = setup.T_aw[i]
 
     T2_prev, T2, T3 = 0.0, T_aw, T_aw
     net = None
@@ -118,3 +121,21 @@ def solve_station_insulated(setup, i, T_inf, nu_scale=1.0, bartz_scale=1.0, tol=
 
     Q_fluid = (T3 - T_inf) / net.R_par   # heat rate into the coolant
     return StationSolution(T2, T3, Q_fluid, fl.u, fl.cp)
+
+
+def solve_insulated(setup, nu_scale=1.0, bartz_scale=1.0):
+    """Steady solve with NO axial conduction: every station on its own, the coolant marched from the
+    exit (index N-1) to the injector (index 0). Fast, and the initial guess for solve_axial."""
+    N = setup.N
+    T2, T3 = np.empty(N), np.empty(N)
+    T_inf = np.full(N, setup.T_inf_0, dtype=float)
+    Q_chan, u_fluid = np.empty(N), np.empty(N)
+
+    for idx in range(N - 1, -1, -1):
+        sol = solve_station_insulated(setup, idx, T_inf[idx], nu_scale, bartz_scale)
+        T2[idx], T3[idx] = sol.T2, sol.T3
+        Q_chan[idx], u_fluid[idx] = sol.Q_fluid, sol.u_fluid
+        if idx > 0:
+            T_inf[idx - 1] = T_inf[idx] + sol.Q_fluid / (setup.mdot_chan[idx] * sol.cp_fluid)
+
+    return assemble_result(setup, T2, T3, T_inf, Q_chan, u_fluid)

@@ -1,17 +1,15 @@
-# code for running thermals across the entire run box 
+# code for running thermals across the entire run box
+# Uses the engine_contour.csv and channel_csvs/ that main.py last wrote, so run main.py first.
 
-import numpy as np 
-from HeatTransferFunct import rho_ipa70, mu_ipa70, calc_velocity, channel_pressure_drop
+import numpy as np
 from scipy.optimize import root
-from main import ofratio, m_dot, chamber_pressure, inj_stiffness, eta_c_star, exit_pressure
-from rocketcea.cea_obj_w_units import CEA_Obj
-from contour_parser import parse_contour
-import os
 import matplotlib.pyplot as plt
-from engine_setup import build_setup
+
 import main
+from main import ofratio, m_dot, chamber_pressure
+from encore.contour_parser import parse_contour
+from encore.engine_setup import build_setup
 from run_box_funcs import *
-from run_box_funcs import calc_nom_ox_tp
 
 #Parameters
 
@@ -19,10 +17,9 @@ to_Pa = 6894.75729
 # Check the Cd value in run_box_funcs!!
 
 # defien setup HERE
-At = parse_contour("engine_contour.csv")["A_t"] # getting throat area of current engine 
-here = os.path.dirname(os.path.abspath(__file__))
-geo = parse_contour(os.path.join(here, main.contour_file_name))
-setup = build_setup(main.Encore, geo)
+geo = parse_contour(main.CONTOUR_PATH)
+At = geo["A_t"] # getting throat area of current engine
+setup = build_setup(main.make_engine(main.run_cea()), geo)
 
 # Calc the nominal mdots of each side 
 md_f_nom = m_dot / (1 + ofratio)

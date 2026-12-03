@@ -1,5 +1,5 @@
 """
-coolant_holes.py - size holes that bleed coolant out of the regen channels (e.g. film cooling holes)
+film_holes.py - size holes that bleed coolant out of the regen channels (e.g. film cooling holes)
 
 You give a list of holes as (axial location x [m], mass flow out of the hole [kg/s]). For each hole
 this finds the channel pressure and coolant density at that station from the existing channel model,
@@ -8,12 +8,12 @@ the sharp-edged orifice equation:
 
     mdot = Cd * A * sqrt(2 * rho * dP)    ->    A = mdot / (Cd * sqrt(2 * rho * dP))
 
-USAGE (in main.py, after Encore is built)
+USAGE
 -----
-    from coolant_holes import size_coolant_holes, print_hole_table
+    from encore.film_holes import size_coolant_holes, print_hole_table
     holes = [(0.050, 0.5e-3),     # (x [m], mdot out of ONE hole [kg/s])
              (0.120, 0.3e-3)]
-    table = size_coolant_holes(Encore, holes, Cd=0.61)
+    table, setup, result = size_coolant_holes(engine, holes, Cd=0.61)
     print_hole_table(table)
 
 If you already have a setup + result from a solver run (with the same holes in engine.mdot_drops),
@@ -51,7 +51,8 @@ import copy
 
 import numpy as np
 
-from HeatTransferFunct import rho_ipa70, T_sat_coolant
+from .constants import PSI_TO_PA, IN_TO_M
+from .coolant_props import rho_ipa70, T_sat_coolant
 
 CD_SHARP_EDGE = 0.61
 
@@ -109,24 +110,22 @@ def size_coolant_holes(engine, holes, Cd=CD_SHARP_EDGE, back_pressure=None, hole
                        case="nominal", chamber_geo=None):
     """Run the channel model with the holes bleeding coolant, then size each hole.
 
-    engine : EncoreHeatTransfer.Engine (not modified - a copy gets the holes as mdot_drops)
+    engine : engine_setup.Engine (not modified - a copy gets the holes as mdot_drops)
     holes  : list of (x [m], mdot out of one hole [kg/s])
-    case   : "nominal", "worst" or "best" (Nu / Bartz scaling from EncoreHeatTransfer.CASES)
-    chamber_geo : parsed contour; read from engine.contour_file_name if None
+    case   : "nominal", "worst" or "best" (Nu / Bartz scaling from heat_transfer.CASES)
+    chamber_geo : parsed contour; read from engine.contour_file_name if None (give an absolute path,
+                  or run from the folder holding the csv)
 
     Returns (table, setup, result). See size_holes_from_result for the table and other arguments.
     """
     # imported here so the sizing math above can be used without the full solver stack
-    import os
-    from contour_parser import parse_contour
-    from engine_setup import build_setup
-    from EncoreHeatTransfer import solve_insulated, CASES
+    from .contour_parser import parse_contour
+    from .engine_setup import build_setup
+    from .heat_transfer import CASES
+    from .thermal_network import solve_insulated
 
     if chamber_geo is None:
-        path = engine.contour_file_name
-        if not os.path.isabs(path):
-            path = os.path.join(os.path.dirname(os.path.abspath(__file__)), path)
-        chamber_geo = parse_contour(path)
+        chamber_geo = parse_contour(engine.contour_file_name)
 
     eng = copy.copy(engine)
     # mdot_drops is kg/s removed per channel: every hole in a channel at that station adds up
@@ -140,7 +139,7 @@ def size_coolant_holes(engine, holes, Cd=CD_SHARP_EDGE, back_pressure=None, hole
 
 
 def print_hole_table(table):
-    psi, inch = 6894.76, 0.0254
+    psi, inch = PSI_TO_PA, IN_TO_M
     print("\n--- Coolant hole sizing (sharp-edged orifice) ---")
     print(f"{'x [mm]':>8} {'mdot [g/s]':>11} {'P_chan [psi]':>13} {'P_back [psi]':>13} {'dP [psi]':>9} "
           f"{'rho':>6} {'CdA [mm^2]':>11} {'A [mm^2]':>9} {'D [mm]':>7} {'D [in]':>7}")
