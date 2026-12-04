@@ -119,6 +119,8 @@ hole_Cd = 0.65                  # discharge coefficient of the wall holes (short
 min_hole_diameter = 0.38e-3     # m, smallest practical hole (SP-8124: < 0.015 in clogs / hard to make)
 SF_TARGET = 1.2                 # required worst case safety factor (yield / von Mises), hot and cold wall
 SF_FALLBACK = 1.1               # DESIGN_FILM settles for this if SF_TARGET cannot be reached
+PLOT_NO_FILM = True             # also solve the same engine with NO film cooling (same core O/F, all the fuel
+                                # burns) and save its plots: plots/10-12_no_film_*.png, case_csvs/no_film/
 DESIGN_FILM = False             # True: search the rows and every flow (and the injector film) so the worst
                                 # case SF >= SF_TARGET everywhere with as little fuel as it finds (tens of
                                 # minutes), then SAVE it to film_design.json for every later run
@@ -370,6 +372,30 @@ def main():
         "08_stress_hot_wall": plot_stress_ratio(x_st, r_st, hot, "Hot wall (gas side, T2): yield strength / combined stress", SF_TARGET),
         "09_stress_cold_wall": plot_stress_ratio(x_st, r_st, cold, "Cold wall (coolant side, T3): yield strength / combined stress", SF_TARGET),
     })
+
+    # ---- 8. The same engine with no film cooling, for comparison ----
+    if PLOT_NO_FILM and rows:
+        print("\n==================== SAME ENGINE, NO FILM COOLING ====================")
+        print(f"Core O/F {ofratio} (all the fuel burns), fuel {m_dot/(1+ofratio):.4f} kg/s through the channels, "
+              "no holes")
+        engine0 = make_engine(cea, rows=[], of_overall=ofratio, drops=[])
+        setup0 = build_setup(engine0, geo)
+        steady0 = solve_steady(engine0, setup0)
+        T_sat0 = check_saturation(steady0.results, setup0.x)
+        no_film_dir = os.path.join(CASE_CSV_DIR, "no_film")
+        save_case_csvs(steady0.results, setup0, no_film_dir)
+        print_max_temps(steady0.results)
+        hot0, cold0, _, _ = run_stress(n_channels=n_channels, t_closure=t_closure, case_dir=no_film_dir)
+        print(f"NO FILM worst case minimum SF: hot wall {hot0['worst'].min():.3f}, cold wall {cold0['worst'].min():.3f} "
+              f"(with the film: hot {hot['worst'].min():.3f}, cold {cold['worst'].min():.3f})")
+        save_and_show({
+            "10_no_film_thermal_profiles": plot_thermal_profiles(
+                steady0.results, setup0.x, setup0.p_gas, setup0.A, T_sat=T_sat0, OF=engine0.OF,
+                mdot=setup0.mdot_total, n_channels=n_channels, h_c=setup0.h_c,
+                title="NO FILM COOLING - Engine Thermal, Pressure, and Velocity Profiles Along Contour"),
+            "11_no_film_stress_hot_wall": plot_stress_ratio(x_st, r_st, hot0, "NO FILM COOLING - Hot wall (gas side, T2): yield strength / combined stress", SF_TARGET),
+            "12_no_film_stress_cold_wall": plot_stress_ratio(x_st, r_st, cold0, "NO FILM COOLING - Cold wall (coolant side, T3): yield strength / combined stress", SF_TARGET),
+        })
 
     # Channel cross-section plots (encore/plotting.py), e.g.
     #   plot_channel_cross_section(parse_contour(CONTOUR_PATH), engine)               # at the throat

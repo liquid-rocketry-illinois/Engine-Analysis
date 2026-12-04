@@ -283,7 +283,8 @@ def plot_film(setup, films):
 # =====================================================================================================
 # Steady heat transfer
 # =====================================================================================================
-def plot_thermal_profiles(cases, x, p_gas, A=None, T_sat=None, OF=None, mdot=None, n_channels=None, h_c=None):
+def plot_thermal_profiles(cases, x, p_gas, A=None, T_sat=None, OF=None, mdot=None, n_channels=None, h_c=None,
+                          title="Engine Thermal, Pressure, and Velocity Profiles Along Contour"):
     """3x3 summary along the contour: temperatures, heat flux, pressures and coolant velocity for the
     worst / nominal / best cases, with the material limit and (optionally) the saturation temperature."""
     psi = PSI_TO_PA
@@ -359,7 +360,6 @@ def plot_thermal_profiles(cases, x, p_gas, A=None, T_sat=None, OF=None, mdot=Non
                      f"best: Nu x{b['nu_scale']:.2f}, Bartz x{b['bartz_scale']:.2f}")
     subtitle = "   |   ".join(info_bits)
 
-    title = "Engine Thermal, Pressure, and Velocity Profiles Along Contour"
     if subtitle:
         title += f"\n{subtitle}"
     fig.suptitle(title)
