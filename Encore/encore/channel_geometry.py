@@ -135,9 +135,7 @@ def build_profiles(geo, zone_values_m, n_channels):
 
 def validate(x, prof, zone_values_m, t_min_m, a_min_m):
     """Collect every problem, then raise once so all of them are visible together.
-
-    NOTE: the minimum wall thickness check (t_min_m) is switched off for now.
-    """
+    t_min_m: minimum hot wall thickness t_BW [m]; a_min_m: minimum channel width [m] (None = no check)."""
     errors = []
 
     for key, zones in zone_values_m.items():
@@ -148,6 +146,12 @@ def validate(x, prof, zone_values_m, t_min_m, a_min_m):
     def worst(arr, bad_mask):
         i = int(np.argmin(np.where(bad_mask, arr, np.inf)))
         return f"worst {arr[i] * M_TO_MM:.4f} mm at x = {x[i] * M_TO_MM:.1f} mm, {bad_mask.sum()} stations"
+
+    if t_min_m is not None:
+        bad = prof["t_BW"] < t_min_m * (1 - 1e-9)
+        if bad.any():
+            errors.append(f"wall thickness t_BW below the minimum {t_min_m * M_TO_MM:.4f} mm "
+                          f"({worst(prof['t_BW'], bad)})")
 
     for key in ("fin_width", "h_c"):
         bad = prof[key] <= 0

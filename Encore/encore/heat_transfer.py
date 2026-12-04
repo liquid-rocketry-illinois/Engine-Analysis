@@ -1,12 +1,17 @@
 """
 Runs the regen heat transfer solvers on an EngineSetup and reports the results.
 
-STEADY  solve_steady(engine, setup)
+STEADY  solve_steady(engine, setup) -> Steady(insulated, results, films, setups)
     solve_insulated : every station on its own, no axial conduction in the wall. The coolant is marched
                       from the exit to the injector. This is the fast baseline and the initial guess.
     solve_axial     : axial conduction in the wall, the tridiagonal wall solve coupled to the coolant
                       march by a fixed point iteration (see axial_conduction.py).
     Engine.axial_conduction = False runs only the insulated baseline.
+
+    FILM COOLING (engine.film_rows) is computed separately for every case: how fast the liquid film
+    boils off depends on that case's Bartz h, and the coolant temperature fed to each row on that case's
+    solve (film_cooling.solve_with_film). setup.T_aw stays the no-film value; setups[case] is a copy
+    holding that case's film cooled T_aw, and films[case] the film model output.
 
     The analysis is run THREE times to bracket the uncertainty in the two correlations:
         - Bartz (hot-gas side) heat transfer coefficient: +-30 %
@@ -22,6 +27,7 @@ REPORTING  check_saturation, print_max_temps, save_case_csvs (one csv per case, 
 """
 
 import os
+from collections import namedtuple
 
 import numpy as np
 import pandas as pd
@@ -29,6 +35,7 @@ import pandas as pd
 from .axial_conduction import solve_axial
 from .constants import PSI_TO_PA
 from .coolant_props import T_sat_coolant
+from .film_cooling import solve_with_film
 from .thermal_network import solve_insulated
 from .transient_solver import make_h_g_func, build_stations, inlet_pressure, run_transient
 
@@ -41,22 +48,32 @@ CASES = {
 }
 CASE_ORDER = ("worst", "nominal", "best")
 
+Steady = namedtuple("Steady", "insulated results films setups")
+
 
 # =====================================================================================================
 # Steady state
 # =====================================================================================================
-def solve_all_cases(setup, solver, **kwargs):
-    return {name: solver(setup, nu_scale=CASES[name]["nu_scale"], bartz_scale=CASES[name]["bartz_scale"],
-                         **kwargs) for name in CASE_ORDER}
+def solve_case_insulated(engine, setup, name):
+    """One case, axially insulated, with the film if there is one. Returns (case_setup, film, result);
+    film is None and case_setup is setup when there is no film."""
+    s = CASES[name]
+    if engine.film_rows:
+        return solve_with_film(setup, engine.film_rows, solve_insulated, engine.film_params,
+                               nu_scale=s["nu_scale"], bartz_scale=s["bartz_scale"])
+    return setup, None, solve_insulated(setup, nu_scale=s["nu_scale"], bartz_scale=s["bartz_scale"])
 
 
 def solve_steady(engine, setup):
-    """All three cases, axially insulated and (if engine.axial_conduction) with axial conduction.
-    Prints the results. Returns (insulated, results); results is the axial one when it ran."""
-    insulated = solve_all_cases(setup, solve_insulated)
+    """All three cases, axially insulated and (if engine.axial_conduction) with axial conduction, each
+    with its own film. Prints the results. Returns Steady(insulated, results, films, setups); results is
+    the axial one when it ran."""
+    setups, films, insulated = {}, {}, {}
+    for name in CASE_ORDER:
+        setups[name], films[name], insulated[name] = solve_case_insulated(engine, setup, name)
     results = insulated
     if engine.axial_conduction:
-        results = {name: solve_axial(setup, insulated[name], nu_scale=CASES[name]["nu_scale"],
+        results = {name: solve_axial(setups[name], insulated[name], nu_scale=CASES[name]["nu_scale"],
                                      bartz_scale=CASES[name]["bartz_scale"],
                                      max_iter=engine.axial_max_iter, tol=engine.axial_tol)
                    for name in CASE_ORDER}
@@ -69,7 +86,7 @@ def solve_steady(engine, setup):
         print_axial_effect(insulated, results)
     else:
         print_results(results, setup, engine, "AXIALLY INSULATED")
-    return insulated, results
+    return Steady(insulated, results, films if engine.film_rows else {}, setups)
 
 
 def print_results(results, setup, engine, title):
@@ -144,7 +161,8 @@ def save_case_csvs(results, setup, out_dir):
 # =====================================================================================================
 def run_transient_analysis(engine, setup):
     """Wall temperatures in time from a uniform engine.T_wall_init, nominal case, with whatever
-    setup.T_aw holds (film cooled if the film step ran first). Returns the run_transient dict."""
+    setup.T_aw holds (pass the nominal film setup, Steady.setups["nominal"], for the film cooled engine).
+    Returns the run_transient dict."""
     print("Running TRANSIENT solver...")
     x = setup.x
     h_g_funcs = [
@@ -159,10 +177,11 @@ def run_transient_analysis(engine, setup):
     stations, order = build_stations(x, setup.r, setup.t_BW, setup.fin, setup.h_c,
                                      setup.n_channels, setup.T_aw, h_g_funcs, flow_from_exit=True)
 
-    P_in = inlet_pressure(stations, setup.mdot_chan, engine.T_inf_0, engine.P0, engine.inj_stiffness)
+    mdot_flow = np.asarray(setup.mdot_chan)[order]      # the stations are in coolant FLOW order
+    P_in = inlet_pressure(stations, mdot_flow, engine.T_inf_0, engine.P0, engine.inj_stiffness)
 
     result = run_transient(
-        stations, order, engine.T_inf_0, P_in, setup.mdot_chan,
+        stations, order, engine.T_inf_0, P_in, mdot_flow,
         n_nodes=engine.n_nodes,
         T_init=engine.T_wall_init,
         t_end=engine.t_end,
@@ -176,13 +195,12 @@ def run_transient_analysis(engine, setup):
 
 
 def save_transient_history(result, x, csv_path):
-    """Every recorded time step, every station, every wall node: one row per (time, station).
-
-    NOTE: the stations in result["T_wall_hist"] are in coolant FLOW order (exit -> injector), but
-    x_position_m is written in x order, so x_position_m is mirrored relative to the temperatures.
-    Kept as-is so the file matches earlier runs.
-    """
-    T_wall_hist = result["T_wall_hist"]  # Shape: (time_steps, stations, nodes)
+    """Every recorded time step, every station, every wall node: one row per (time, station), in x order
+    (Station_Idx = index into x). result["T_wall_hist"] is in coolant FLOW order (exit -> injector) and
+    is put back in x order here."""
+    T_flow = result["T_wall_hist"]  # Shape: (time_steps, stations, nodes), flow order
+    T_wall_hist = np.empty_like(T_flow)
+    T_wall_hist[:, result["order"], :] = T_flow
     t_array = result["t"]
     n_steps, n_stations, n_nodes = T_wall_hist.shape
 

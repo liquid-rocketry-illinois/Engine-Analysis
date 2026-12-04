@@ -3,6 +3,7 @@ Everything that happens ONCE before any heat transfer solver runs.
 
     Engine                    the engine inputs (built in main.py)
     build_setup(engine, geo)  -> EngineSetup, every per-station array a solver needs (all SI)
+    with_coolant_drops        a copy of a setup with different coolant drops (film holes) - no rebuild
     coolant_pressure_profile  channel pressure at every station, from a coolant temperature profile
     assemble_result           the result dict every steady solver returns (same keys for all)
 
@@ -14,7 +15,7 @@ Coolant flows from the exit (x[-1]) to the injector (x[0]), so the arrays are ma
 decreasing index
 """
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 import numpy as np
 
@@ -49,7 +50,7 @@ class Engine:
         self.OF = OF                            # ox to fuel ratio by mass - keep it in step with the CEA
         self.mdot_true = mdot_true              # kg/s - total propellant flow
         self.inj_stiffness = inj_stiffness      # required injector dP as a fraction of P0 (0.15-0.25 typical)
-        self.min_wall_thickness = min_wall_thickness  # m - floor on t_BW (check currently switched off)
+        self.min_wall_thickness = min_wall_thickness  # m - floor on t_BW (checked in channel_geometry.validate)
         self.mdot_drops = mdot_drops if mdot_drops is not None else []  # [(x [m], kg/s removed per channel)]
         self.film_rows = film_rows if film_rows is not None else []
         self.film_params = film_params
@@ -90,7 +91,7 @@ class EngineSetup:
     # hot gas
     Mach: np.ndarray
     T_static: np.ndarray          # static gas temperature [K]
-    T_aw: np.ndarray              # adiabatic wall temperature [K] (film cooling replaces this)
+    T_aw: np.ndarray              # adiabatic wall temperature [K], NO film (film runs use a copy)
     p_gas: np.ndarray             # static gas pressure [Pa]
     mu_gas: float
     k_gas: float
@@ -115,6 +116,7 @@ class EngineSetup:
     # totals
     mdot_total: float             # total propellant flow [kg/s]
     output_power: float           # [W]
+    mdot_chan_in: float = None    # per-channel coolant flow entering at the exit, before any drop [kg/s]
 
     @property
     def N(self):
@@ -122,20 +124,21 @@ class EngineSetup:
 
 
 def load_channel_dims(engine, x):
-    """t_BW, fin_width and h_c arrays [m] on the stations x.
-    NOTE: the engine.min_wall_thickness check is switched off for now."""
+    """t_BW, fin_width and h_c arrays [m] on the stations x (min_wall_thickness is checked when the
+    channel csvs are generated, channel_geometry.validate)."""
     prof = engine.channel_profiles(x)
     return prof["t_BW"], prof["fin_width"], prof["h_c"]
 
 
-def map_coolant_drops(engine, x):
+def map_coolant_drops(mdot_drops, x, verbose=True):
     """{station index: coolant removed per channel [kg/s]} - each requested drop lands on the
     nearest station, and drops landing on the same station add up."""
     drop_at = {}
-    for x_drop, drop in engine.mdot_drops:
+    for x_drop, drop in mdot_drops:
         idx = int(np.argmin(np.abs(x - x_drop)))
         drop_at[idx] = drop_at.get(idx, 0.0) + drop
-        print(f"Coolant drop of {drop*1e3:.3f} g/s per channel requested at x = {x_drop*1e3:.1f} mm "
+        if verbose:
+            print(f"Coolant drop of {drop*1e3:.3f} g/s per channel requested at x = {x_drop*1e3:.1f} mm "
               f"-> applied at station x = {x[idx]*1e3:.1f} mm (index {idx})")
     return drop_at
 
@@ -178,7 +181,7 @@ def build_setup(engine, chamber_geo):
 
     mdot_f = engine.mdot_true / (engine.OF + 1)    # all of the fuel goes through the channels
     mdot_f_c = mdot_f / engine.n_channels
-    drop_at = map_coolant_drops(engine, x)
+    drop_at = map_coolant_drops(engine.mdot_drops, x)
     mdot_chan = per_channel_mdot(x, mdot_f_c, drop_at)
 
     L = np.cumsum(np.full(N, dx))[::-1]           # L[idx] = (N - idx)*dx, measured from the exit
@@ -194,7 +197,14 @@ def build_setup(engine, chamber_geo):
         n_channels=engine.n_channels, P0=engine.P0, T0=engine.T0, gamma=engine.gamma, R=engine.R,
         c_star=engine.c_star, inj_stiffness=engine.inj_stiffness,
         D_t=chamber_geo["D_t"], A_t=chamber_geo["A_t"], Rc_throat=chamber_geo["Rc_throat_up"],
-        mdot_total=engine.mdot_true, output_power=output_power)
+        mdot_total=engine.mdot_true, output_power=output_power, mdot_chan_in=mdot_f_c)
+
+
+def with_coolant_drops(setup, mdot_drops):
+    """A copy of setup whose channels lose mdot_drops [(x, kg/s per channel)] instead (the
+    film hole optimizer moves the holes without rebuilding the setup)."""
+    drop_at = map_coolant_drops(mdot_drops, setup.x, verbose=False)
+    return replace(setup, mdot_chan=per_channel_mdot(setup.x, setup.mdot_chan_in, drop_at))
 
 
 def coolant_pressure_profile(setup, T_inf):
@@ -203,6 +213,12 @@ def coolant_pressure_profile(setup, T_inf):
     The frictional loss of each cell only depends on rho, mu, v and Dh, not on the absolute
     pressure level, so the trace is first built from a placeholder 0 at the exit and then shifted
     so that the coolant arrives at the injector end at P0*(1 + injector stiffness).
+
+    FILM HOLES: where a hole takes coolant out of the channel (setup.mdot_chan drops between station
+    i+1 and i, see per_channel_mdot), the flow downstream of the hole slows down. The bled coolant leaves
+    sideways carrying the stream's axial momentum, so the momentum balance across the hole gives a static
+    pressure RISE of rho * u_after * (u_before - u_after) (side-outlet "regain"). It is applied at the
+    hole station on top of the friction (channel_pressure_loss is the net drop, friction minus regain).
 
     Returns (P_chan, channel_pressure_loss, starting_fluid_pressure).
     """
@@ -213,6 +229,11 @@ def coolant_pressure_profile(setup, T_inf):
         mu = mu_ipa70(T_inf[idx])
         u = calc_velocity(setup.mdot_chan[idx], rho, setup.a[idx], setup.h_c[idx])
         dp = channel_pressure_drop(rho, u, mu, setup.a[idx], setup.h_c[idx], setup.dx)
+        regain = 0.0
+        if idx < N - 1 and setup.mdot_chan[idx] < setup.mdot_chan[idx + 1]:
+            u_before = calc_velocity(setup.mdot_chan[idx + 1], rho, setup.a[idx], setup.h_c[idx])
+            regain = rho * u * (u_before - u)
+        P_raw[idx] += regain
         P_raw[idx - 1] = P_raw[idx] - dp
 
     channel_pressure_loss = P_raw[-1] - P_raw[0]

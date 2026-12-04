@@ -165,7 +165,8 @@ def march_step(T_wall_old, stations, T_cool_in, P_in, mdot_ch, dt,
     T_wall_old : (K, N+1) wall node temps at time n; row k = k-th station in FLOW order
     stations   : list of K dicts {"geom": {...}, "T_aw": float, "h_g_func": callable(T_hw)}, FLOW order
     T_cool_in, P_in : coolant inlet temperature [K] and pressure [Pa]
-    mdot_ch    : (K,) coolant mass flow through ONE channel at each station [kg/s]
+    mdot_ch    : (K,) coolant mass flow through ONE channel at each station [kg/s], in FLOW order like the
+                 stations (heat_transfer.run_transient_analysis reorders setup.mdot_chan with `order`)
     ramp       : 0..1 gas-side "how far into the startup" factor. h_g scales as ramp^0.8 (h ~ Pc^0.8)
                  and T_aw moves from T_ref to its full value linearly.
     nu_scale, bartz_scale : uncertainty multipliers on the coolant coefficient and on Bartz h
@@ -203,6 +204,9 @@ def march_step(T_wall_old, stations, T_cool_in, P_in, mdot_ch, dt,
 
         T_cool[k+1] = update_temp(Tc, q_cool[k], mdot, cp)
         P[k+1] = P[k] - channel_pressure_drop(rho, v, mu, g["a"], g["h_chan"], g["dx"])
+        if k + 1 < K and mdot_ch[k + 1] < mdot:            # film hole: static pressure regain (engine_setup)
+            v_after = calc_velocity(mdot_ch[k + 1], rho, g["a"], g["h_chan"])
+            P[k+1] += rho * v_after * (v - v_after)
 
     return dict(T_wall=T_wall_new, T_cool=T_cool, P=P, q_gas=q_gas, q_cool=q_cool, stored=stored,
                 h_c=h_c_arr, h_g=h_g_arr, iters=iters)
@@ -261,6 +265,9 @@ def inlet_pressure(stations, mdot_ch, T_cool_in, P0, inj_stiffness=0.20):
         rho, mu = rho_ipa70(T), mu_ipa70(T)
         v = calc_velocity(mdot_ch[k], rho, g["a"], g["h_chan"])
         P -= channel_pressure_drop(rho, v, mu, g["a"], g["h_chan"], g["dx"])
+        if k + 1 < len(stations) and mdot_ch[k + 1] < mdot_ch[k]:   # film hole: static pressure regain
+            v_after = calc_velocity(mdot_ch[k + 1], rho, g["a"], g["h_chan"])
+            P += rho * v_after * (v - v_after)
     total_drop = 1.0e6 - P
     return P0 * (1.0 + inj_stiffness) + total_drop
 

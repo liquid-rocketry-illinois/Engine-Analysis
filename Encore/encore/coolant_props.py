@@ -1,11 +1,32 @@
 """
-Coolant properties: 70 % IPA / 30 % water, all temperature dependent (T in K, SI units out).
+Coolant properties: 70 % IPA / 30 % water BY VOLUME (= 64.7 % IPA by mass), all temperature
+dependent (T in K, SI units out).
 
-    rho_ipa70, cp_ipa70, mu_ipa70, k_ipa70   bulk properties of the mixture
-    T_sat_coolant(P)                         boiling temperature at pressure P
+    rho_ipa70, cp_ipa70, mu_ipa70, k_ipa70   bulk liquid properties of the mixture
+    T_sat_coolant(P)                         boiling temperature at pressure P (scalar, exact)
+    T_sat_coolant_fast(P)                    the same from a table (vectorized, for the film model)
+    h_fg_coolant(T)                          latent heat of vaporization [J/kg]
+    IPA_MASS_FRACTION, MW_COOLANT_VAPOR, CP_COOLANT_VAPOR   coolant vapor constants (film model)
 """
 
 import numpy as np
+
+# ---- composition: 70 / 30 by volume at 20 C (rho IPA 786, water 998 kg/m^3) ----
+IPA_MASS_FRACTION = 0.7 * 786 / (0.7 * 786 + 0.3 * 998)                     # = 0.647
+MW_IPA, MW_WATER = 60.095, 18.015                                            # g/mol
+MW_COOLANT_VAPOR = 1.0 / (IPA_MASS_FRACTION / MW_IPA + (1 - IPA_MASS_FRACTION) / MW_WATER)   # ~32.9 g/mol
+# vapor cp, mass weighted (IPA ~2.05, water ~1.98 kJ/kg-K around 400-500 K)
+CP_COOLANT_VAPOR = IPA_MASS_FRACTION * 2050.0 + (1 - IPA_MASS_FRACTION) * 1980.0
+
+
+def h_fg_coolant(T):
+    """Latent heat of vaporization [J/kg] at T [K]: Watson's correlation for each component from its
+    normal boiling point value (IPA 663 kJ/kg at 355.4 K, water 2257 kJ/kg at 373.15 K), mass weighted.
+    Goes to zero at the IPA critical temperature (508.3 K)."""
+    def watson(dh_b, Tb, Tc):
+        return dh_b * (max(1 - T / Tc, 1e-6) / (1 - Tb / Tc)) ** 0.38
+    return (IPA_MASS_FRACTION * watson(663e3, 355.4, 508.3)
+            + (1 - IPA_MASS_FRACTION) * watson(2257e3, 373.15, 647.1))
 
 
 # ---- thermal conductivity ----
@@ -99,3 +120,13 @@ def T_sat_coolant(P, Tc=508.3, Pc=4.764e6, omega=0.665):
         else:
             hi = mid
     return 0.5 * (lo + hi)
+
+
+_TSAT_LNP = np.linspace(np.log(10.0), np.log(4.764e6), 400)
+_TSAT_T = np.array([T_sat_coolant(np.exp(lp)) for lp in _TSAT_LNP])
+
+
+def T_sat_coolant_fast(P):
+    """T_sat_coolant from a table in ln(P) (within ~0.05 K of it), scalar or array. 10 Pa to Pc."""
+    out = np.interp(np.log(np.clip(P, 10.0, 4.764e6)), _TSAT_LNP, _TSAT_T)
+    return out if np.ndim(out) else float(out)

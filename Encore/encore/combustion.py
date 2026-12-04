@@ -23,11 +23,14 @@ from rocketcea.cea_obj_w_units import CEA_Obj
 # =====================================================================================================
 # CEA
 # =====================================================================================================
+# 70 / 30 IPA / water BY VOLUME = 64.7 / 35.3 by mass (coolant_props.IPA_MASS_FRACTION).
+# Heats of formation are the LIQUID values at 298.15 K (NIST WebBook): IPA -318.1 kJ/mol = -76030 cal/mol,
+# water -285.83 kJ/mol = -68315 cal/mol (the old card used the IPA vapor value, -65133).
 _IPA70_CARD = """
-    fuel C3H8O-2propanol C 3 H 8 O 1    wt%=70.0
-    h,cal=-65133.     t(k)=298.15   rho=0.786
-    fuel water H 2.0 O 1.0  wt%=30.0
-    h,cal=-68308.  t(k)=298.15 rho,g/cc = 0.9998
+    fuel C3H8O-2propanol C 3 H 8 O 1    wt%=64.7
+    h,cal=-76030.     t(k)=298.15   rho=0.786
+    fuel water H 2.0 O 1.0  wt%=35.3
+    h,cal=-68315.  t(k)=298.15 rho,g/cc = 0.9998
     """
 add_new_fuel('IPA70', _IPA70_CARD)
 

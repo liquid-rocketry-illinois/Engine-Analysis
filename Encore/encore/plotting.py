@@ -255,17 +255,27 @@ def plot_channel_cross_section_unrolled(chamber_geo, engine, x_station=None, sta
 # =====================================================================================================
 # Film cooling
 # =====================================================================================================
-def plot_film(setup, film):
-    """Film effectiveness of every row and in total, and T_aw with and without the film."""
-    fig, (a1, a2) = plt.subplots(2, 1, sharex=True, figsize=(9, 6))
+def plot_film(setup, films):
+    """films = {case: film model output}. Top: film effectiveness of every row (nominal case) and the
+    total for each case, with the hole rows marked. Bottom: T_aw without and with the film per case."""
+    styles = {"worst": (BOUND_COLOR, "-", 1.6), "best": (BOUND_COLOR, "--", 1.6), "nominal": (NOMINAL_COLOR, "-", 2.0)}
+    fig, (a1, a2) = plt.subplots(2, 1, sharex=True, figsize=(10, 7))
     x = setup.x * 1e3
-    for i, r in enumerate(film["rows"]):
-        a1.plot(x, r["eta"], "--", lw=1, label=f"row {i+1}")
-    a1.plot(x, film["eta"], "k", lw=2, label="total (Sellers)")
-    a1.set_ylabel("film effectiveness eta"); a1.set_ylim(0, 1.05); a1.legend()
-    a2.plot(x, film["T_aw_nofilm"], color="gray", label="T_aw, no film")
-    a2.plot(x, film["T_aw_film"], color="#1f4e79", label="T_aw with film")
-    a2.set_xlabel("x [mm]"); a2.set_ylabel("T [K]"); a2.legend()
+    nominal = films.get("nominal", next(iter(films.values())))
+    for i, r in enumerate(nominal["rows"]):
+        a1.plot(x, r["eta"], ":", lw=1, label=f"{r['row'].name or f'row {i+1}'} (nominal)")
+    for name in ("worst", "best", "nominal"):
+        if name in films:
+            c, ls, lw = styles[name]
+            a1.plot(x, films[name]["eta"], color=c, ls=ls, lw=lw, label=f"total, {name}")
+            a2.plot(x, films[name]["T_aw_film"], color=c, ls=ls, lw=lw, label=f"T_aw with film, {name}")
+    a2.plot(x, nominal["T_aw_nofilm"], color="red", lw=1, alpha=0.6, label="T_aw, no film")
+    for r in nominal["rows"]:
+        for ax in (a1, a2):
+            ax.axvline(r["x_row"] * 1e3, color="k", lw=0.6, alpha=0.3)
+    a1.set_ylabel("film effectiveness eta"); a1.set_ylim(0, 1.05); a1.legend(fontsize=8, ncol=2)
+    a1.set_title("Film cooling (NASA SP-8124 model); vertical lines = film injection rows")
+    a2.set_xlabel("x [mm]"); a2.set_ylabel("T [K]"); a2.legend(fontsize=8)
     fig.tight_layout()
     return fig
 
@@ -415,10 +425,12 @@ def animate_transient(result, x, A):
     """Heat map of the wall temperature (depth vs x) over time; above the material limit it switches
     colormap. Returns (fig, animation); save the animation with ani.save(path, writer="pillow", fps=20).
 
-    NOTE: the wall history is in coolant flow order (exit -> injector). The heat map is drawn
-    against x as given and the contour against the mirrored x, and the x axis is then inverted.
+    The wall history comes in coolant flow order (exit -> injector); it is put back in x order here, so
+    the heat map, the contour and the x axis all read injector (left) -> nozzle exit (right).
     """
-    T_wall_hist = result["T_wall_hist"]  # (time_steps, stations, nodes)
+    T_flow = result["T_wall_hist"]  # (time_steps, stations, nodes), flow order
+    T_wall_hist = np.empty_like(T_flow)
+    T_wall_hist[:, result["order"], :] = T_flow
     t_array = result["t"]
     n_steps, n_stations, n_nodes = T_wall_hist.shape
 
@@ -452,9 +464,8 @@ def animate_transient(result, x, A):
     # engine contour on a secondary axis
     ax_r = ax.twinx()
     r_contour = np.sqrt(A / np.pi)
-    x_mirror = x.min() + x.max() - x
-    ax_r.plot(x_mirror, r_contour, color="gray", linewidth=1.5, alpha=0.5, linestyle=":")
-    ax_r.fill_between(x_mirror, r_contour, 0, color="lightgray", alpha=0.15)
+    ax_r.plot(x, r_contour, color="gray", linewidth=1.5, alpha=0.5, linestyle=":")
+    ax_r.fill_between(x, r_contour, 0, color="lightgray", alpha=0.15)
     ax_r.set_ylim(0, r_contour.max() * 2)
     ax_r.set_yticks([])
     ax_r.spines["right"].set_visible(False)
@@ -463,7 +474,6 @@ def animate_transient(result, x, A):
     ax.set_ylabel("Wall Depth (0 = Hot Gas, Top = Coolant)")
     ax.set_yticks([0, n_nodes - 1])
     ax.set_yticklabels(["Hot-Gas Face", "Coolant Face"])
-    ax.invert_xaxis()
 
     def update(frame):
         T_current = T_wall_hist[frame].T
@@ -484,8 +494,10 @@ def animate_transient(result, x, A):
 # =====================================================================================================
 # Stress
 # =====================================================================================================
-def plot_stress_ratio(x, r, ratios, title):
-    """Yield / combined stress for the worst, nominal and best cases, with the contour behind."""
+def plot_stress_ratio(x, r, ratios, title, target=None, ymax=4.0):
+    """Yield / combined stress for the worst, nominal and best cases, with the contour behind.
+    target: draw the required safety factor as a line too. ymax: top of the axis (None = automatic);
+    the ratio shoots up where a liquid film wets the wall, which hides the minimum without a cap."""
     x_mm = x * 1e3
     fig, ax = plt.subplots(figsize=(11, 5.5))
 
@@ -493,6 +505,8 @@ def plot_stress_ratio(x, r, ratios, title):
     ax.plot(x_mm, ratios["best"], lw=1.6, color=BOUND_COLOR, ls="--", label="Best case")
     ax.plot(x_mm, ratios["nominal"], lw=2, color=NOMINAL_COLOR, label="Nominal")
     ax.axhline(1.0, color="red", ls="--", label="Yield (ratio = 1)")
+    if target is not None:
+        ax.axhline(target, color="green", ls="--", label=f"Target SF = {target}")
 
     ax_r = ax.twinx()
     ax_r.plot(x_mm, r * 1e3, color="gray", lw=0.8, alpha=0.35, ls=":")
@@ -505,7 +519,7 @@ def plot_stress_ratio(x, r, ratios, title):
     ax.set_xlabel("Axial position x [mm]")
     ax.set_ylabel("Yield strength / combined stress")
     ax.set_title(title)
-    ax.set_ylim(bottom=0)
+    ax.set_ylim(0, ymax)
     ax.grid(True, lw=0.5, alpha=0.3)
     ax.legend(frameon=False)
     fig.tight_layout()

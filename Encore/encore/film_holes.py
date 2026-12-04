@@ -138,13 +138,117 @@ def size_coolant_holes(engine, holes, Cd=CD_SHARP_EDGE, back_pressure=None, hole
     return table, setup, result
 
 
-def print_hole_table(table):
+def _wall_at(setup, x):
+    return float(np.interp(x, setup.x, setup.t_BW)) if setup is not None else np.nan
+
+
+def print_hole_table(table, min_diameter=None, angle_deg=None, setup=None):
+    """min_diameter [m]: flag holes smaller than this (e.g. the smallest hole you can print/drill).
+    angle_deg, setup: the hole angle to the wall, and the setup for the wall thickness, so the length of
+    the hole through the wall (t_BW / sin(angle)) and its L/D are printed."""
     psi, inch = PSI_TO_PA, IN_TO_M
-    print("\n--- Coolant hole sizing (sharp-edged orifice) ---")
-    print(f"{'x [mm]':>8} {'mdot [g/s]':>11} {'P_chan [psi]':>13} {'P_back [psi]':>13} {'dP [psi]':>9} "
-          f"{'rho':>6} {'CdA [mm^2]':>11} {'A [mm^2]':>9} {'D [mm]':>7} {'D [in]':>7}")
+    print(f"\n--- Film hole sizing (sharp-edged orifice, Cd = {table[0]['Cd'] if table else '-'}"
+          + (f", holes {angle_deg:g} deg to the wall pointing downstream" if angle_deg else "") + ") ---")
+    print(f"{'row':>12} {'holes':>6} {'x [mm]':>8} {'mdot [g/s]':>11} {'P_chan [psi]':>13} {'P_gas [psi]':>12} "
+          f"{'dP [psi]':>9} {'rho':>6} {'A [mm^2]':>9} {'D [mm]':>7} {'D [in]':>7} {'L [mm]':>7} {'L/D':>5}")
     for h in table:
-        print(f"{h['x_station']*1e3:8.1f} {h['mdot_hole']*1e3:11.4f} {h['P_chan']/psi:13.1f} "
-              f"{h['P_back']/psi:13.1f} {h['dP']/psi:9.1f} {h['rho']:6.0f} {h['CdA']*1e6:11.5f} "
-              f"{h['A']*1e6:9.5f} {h['D']*1e3:7.3f} {h['D']/inch:7.4f}"
-              + ("  WARNING: coolant flashes at back pressure" if h["flashes"] else ""))
+        warn = ""
+        if h["flashes"]:
+            warn += "  WARNING: coolant flashes at back pressure"
+        if min_diameter is not None and h["D"] < min_diameter:
+            warn += f"  WARNING: below the {min_diameter*1e3:.2f} mm minimum hole"
+        L = _wall_at(setup, h["x_station"]) / np.sin(np.radians(angle_deg)) if angle_deg else np.nan
+        print(f"{h.get('name', ''):>12} {h.get('n_holes', ''):>6} "
+              f"{h['x_station']*1e3:8.1f} {h['mdot_hole']*1e3:11.4f} {h['P_chan']/psi:13.1f} "
+              f"{h['P_back']/psi:12.1f} {h['dP']/psi:9.1f} {h['rho']:6.0f} "
+              f"{h['A']*1e6:9.5f} {h['D']*1e3:7.3f} {h['D']/inch:7.4f} {L*1e3:7.2f} {L/h['D']:5.1f}" + warn)
+
+
+def save_hole_layout(table, channels, angle_deg, setup, path):
+    """One line per row of film holes: position, count, flow, diameter, angle, length through the wall,
+    channel and gas pressures, and which channels (1-based) the holes go in."""
+    import pandas as pd
+    recs = []
+    for h in table:
+        L = _wall_at(setup, h["x_station"]) / np.sin(np.radians(angle_deg))
+        recs.append({"row": h.get("name", ""), "x_mm": round(h["x_station"] * 1e3, 2),
+                     "n_holes": h.get("n_holes", ""), "mdot_per_hole_g_s": round(h["mdot_hole"] * 1e3, 4),
+                     "D_mm": round(h["D"] * 1e3, 4), "D_in": round(h["D"] / IN_TO_M, 5),
+                     "angle_to_wall_deg": angle_deg, "direction": "downstream",
+                     "wall_t_mm": round(_wall_at(setup, h["x_station"]) * 1e3, 3),
+                     "hole_length_mm": round(L * 1e3, 3), "Cd": h["Cd"],
+                     "P_chan_psi": round(h["P_chan"] / PSI_TO_PA, 2), "P_gas_psi": round(h["P_back"] / PSI_TO_PA, 2),
+                     "dP_psi": round(h["dP"] / PSI_TO_PA, 2), "coolant_T_K": round(h["T_coolant"], 1),
+                     "channels": " ".join(str(c) for c in channels.get(h.get("name", ""), []))})
+    pd.DataFrame(recs).to_csv(path, index=False)
+    print(f"Saved the film hole layout to {path}")
+
+
+
+def hole_geometry(setup, x_exit, angle_deg, D=None):
+    """Axis of one film hole in the (x, r) meridional plane (r measured from the engine axis).
+
+    The hole is drilled in the plane of the channel's centre line, through the hot wall (the channel
+    floor), pointing DOWNSTREAM at angle_deg to the local hot-gas wall surface (the wall is sloped in the
+    convergent / divergent sections, the angle is to the wall, not to the engine axis).
+        exit  : on the hot-gas surface, at contour x_exit, radius r(x_exit)
+        entry : on the channel floor (radius r + t_BW), upstream of the exit
+        axis  : unit vector from entry to exit (flow direction)
+    Returns dict(x_exit, r_exit, x_entry, r_entry, dir_x, dir_r, wall_angle_deg, length, t_BW).
+    """
+    x, r = setup.x, setup.r
+    slope = float(np.interp(x_exit, x, np.gradient(r, x)))
+    t_bw = float(np.interp(x_exit, x, setup.t_BW))
+    r_exit = float(np.interp(x_exit, x, r))
+    tang = np.array([1.0, slope]) / np.hypot(1.0, slope)          # along the wall, downstream
+    inward = np.array([slope, -1.0]) / np.hypot(1.0, slope)       # wall normal, toward the gas
+    a = np.radians(angle_deg)
+    d = np.cos(a) * tang + np.sin(a) * inward                     # entry -> exit
+    length = t_bw / np.sin(a)
+    entry = np.array([x_exit, r_exit]) - d * length
+    return {"x_exit": x_exit, "r_exit": r_exit, "x_entry": float(entry[0]), "r_entry": float(entry[1]),
+            "dir_x": float(d[0]), "dir_r": float(d[1]), "wall_angle_deg": float(np.degrees(np.arctan(slope))),
+            "length": float(length), "t_BW": t_bw}
+
+
+def save_hole_cad(table, channels, angle_deg, setup, n_channels, path):
+    """Every film hole, one line each, in engine coordinates for CAD (all lengths in mm).
+
+    Coordinates: X along the engine axis (contour x, throat at X = 0, positive toward the nozzle exit);
+    Y, Z across it, channel 1 centred on +Y (theta = 0), channels numbered counter-clockwise looking from
+    the nozzle exit toward the injector, channel c centred at theta = (c - 1) * 360 / n_channels.
+    exit point = on the hot-gas surface; entry point = on the channel floor; (ax, ay, az) = unit axis from
+    entry to exit. Hole = cylinder of diameter D along that axis (extend it a little past both points so
+    it cuts cleanly through the wall)."""
+    import pandas as pd
+    recs = []
+    for h in table:
+        g = hole_geometry(setup, h["x_station"], angle_deg)
+        for c in channels.get(h.get("name", ""), []):
+            th = np.radians((c - 1) * 360.0 / n_channels)
+            cy, sz = np.cos(th), np.sin(th)
+            recs.append({"row": h.get("name", ""), "channel": c, "theta_deg": round(np.degrees(th), 4),
+                         "D_mm": round(h["D"] * 1e3, 4),
+                         "exit_X_mm": round(g["x_exit"] * 1e3, 4), "exit_Y_mm": round(g["r_exit"] * cy * 1e3, 4),
+                         "exit_Z_mm": round(g["r_exit"] * sz * 1e3, 4),
+                         "entry_X_mm": round(g["x_entry"] * 1e3, 4), "entry_Y_mm": round(g["r_entry"] * cy * 1e3, 4),
+                         "entry_Z_mm": round(g["r_entry"] * sz * 1e3, 4),
+                         "ax": round(g["dir_x"], 6), "ay": round(g["dir_r"] * cy, 6), "az": round(g["dir_r"] * sz, 6),
+                         "angle_to_wall_deg": angle_deg, "wall_slope_deg": round(g["wall_angle_deg"], 3),
+                         "length_mm": round(g["length"] * 1e3, 4), "wall_t_mm": round(g["t_BW"] * 1e3, 4)})
+    pd.DataFrame(recs).to_csv(path, index=False)
+    print(f"Saved every film hole for CAD ({len(recs)} holes) to {path}")
+
+
+def print_hole_cad_summary(table, angle_deg, setup):
+    """Per row: where the hole is, the wall slope there, and the axial offset between entry and exit."""
+    print(f"\n--- Film holes for CAD (axis in the channel centre plane, {angle_deg:g} deg to the wall, pointing downstream) ---")
+    print(f"{'row':>12} {'x exit [mm]':>12} {'r exit [mm]':>12} {'wall slope':>11} {'x entry [mm]':>13} "
+          f"{'r entry [mm]':>13} {'axis to engine axis':>20} {'D [mm]':>7} {'chan. width [mm]':>17}")
+    for h in table:
+        g = hole_geometry(setup, h["x_station"], angle_deg)
+        a = float(np.interp(h["x_station"], setup.x, setup.a))
+        to_axis = np.degrees(np.arctan2(-g["dir_r"], g["dir_x"]))
+        print(f"{h.get('name', ''):>12} {g['x_exit']*1e3:12.2f} {g['r_exit']*1e3:12.3f} {g['wall_angle_deg']:10.1f}d "
+              f"{g['x_entry']*1e3:13.3f} {g['r_entry']*1e3:13.3f} {to_axis:19.1f}d {h['D']*1e3:7.3f} {a*1e3:17.3f}"
+              + ("  WARNING: hole wider than the channel" if h["D"] > a else ""))

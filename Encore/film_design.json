@@ -1,0 +1,30 @@
+{
+  "pct_injector": 12.0417,
+  "hole_rows": [
+    [
+      -0.12881,
+      2.9215,
+      30
+    ],
+    [
+      -0.07381,
+      4.3207,
+      30
+    ],
+    [
+      -0.0413,
+      2.4682,
+      30
+    ],
+    [
+      -0.01668,
+      3.0085,
+      30
+    ]
+  ],
+  "worst_case_min_sf": 1.1,
+  "sf_target": 1.1,
+  "note": "DESIGN_FILM search (differential evolution), then the 0.4 % row at -216 mm removed (its 0.13 mm holes cannot be made). 4 rows x 30 holes (every 5th channel), core O/F 1. Worst case min SF 1.100 with every channel kind checked (1.110 with the shared-manifold flow split).",
+  "saved": "2026-12-03T23:25:51",
+  "units": "x in m (contour x, throat at 0); percentages of the total fuel flow"
+}

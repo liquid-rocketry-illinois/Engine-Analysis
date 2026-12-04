@@ -4,6 +4,7 @@ Wall stresses and yield margins.
     run_stress(n_channels, t_closure, case_dir)   (local yield strength) / (von Mises stress) at every
                                                   station, hot wall (T2) and cold wall (T3), for the
                                                   worst / nominal / best case csvs. Plots: plotting.plot_stress_ratio
+    stress_ratios_from_result(setup, result, ...) the same ratios from a solver result in memory
 
 The case csvs (results_worst.csv, ...) are written by heat_transfer.save_case_csvs, one row per station.
 
@@ -20,7 +21,13 @@ ASSUMPTIONS
 -----------
 Fin height = channel height h_c, wall thickness = t_BW at that station.
 The axial stress is the same for both walls (it does not depend on wall temperature).
-The hot wall hoop stress does NOT include bending yet (see stress_ratios, "FIX THIS").
+
+BENDING ENVELOPE (both faces, two places across the channel span)
+The coolant pushes the wall between two fins toward the gas. Where the bending is worst depends on how
+much the fins clamp the wall, so both ends of the range are checked and the worse one is kept:
+    mid-span   simply supported, M = dp a^2/8   hot face in TENSION,     cold face in compression
+    at the fin fully clamped,     M = dp a^2/12  hot face in COMPRESSION, cold face in tension
+The thermal hoop stress on the hot face is compressive, so the fin-root case is the one that adds to it.
 """
 
 import os
@@ -236,20 +243,26 @@ def stress_ratios(df, n_channels, t_closure):
         s_bend_h, s_bend_c = calc_bending_stress_sharp(t_BW, a, dp, thw, tcw, num_cells=30)  # hot +, cold -
         radiali, hoopi, radialo, hoopo = calc_thermal_stress_inco_sharp(thw, tcw, ri, ro)    # radial inner is zero
 
-        # hot / inner face element
-        stth = hoopi  # + s_bend_h  # FIX THIS !!!!!
-        hot_lis = [radiali, stth, s_axial]
-
-        # cold / outer face element
-        sttc = s_bend_c + hoopo
-        cold_lis = [radialo, sttc, s_axial]
-
-        hot_comb, cold_comb = calc_combined_stress(hot_lis, cold_lis)
+        # bending envelope (see ASSUMPTIONS): mid-span (simply supported, as calculated) and at the fin
+        # (clamped: 8/12 of the mid-span moment, opposite sign); keep the worse von Mises on each face
+        hot_comb, cold_comb = 0.0, 0.0
+        for k in (1.0, -8.0 / 12.0):
+            h, c = calc_combined_stress([radiali, hoopi + k * s_bend_h, s_axial],
+                                        [radialo, hoopo + k * s_bend_c, s_axial])
+            hot_comb, cold_comb = max(hot_comb, h), max(cold_comb, c)
 
         ratio_hot[i] = get_inco_yield(thw) / hot_comb
         ratio_cold[i] = get_inco_yield(tcw) / cold_comb
 
     return ratio_hot, ratio_cold
+
+
+def stress_ratios_from_result(setup, result, n_channels, t_closure):
+    """stress_ratios straight from a solver result (no csv): the same columns save_case_csvs writes."""
+    df = pd.DataFrame({"x": setup.x, "r": setup.r, "t_BW": setup.t_BW, "fin_width": setup.fin,
+                       "h_c": setup.h_c, "a": setup.a, "T2": result["T2"], "T3": result["T3"],
+                       "P_chan": result["P_chan"], "p_gas": setup.p_gas})
+    return stress_ratios(df, n_channels, t_closure)
 
 
 def run_stress(n_channels, t_closure, case_dir):
