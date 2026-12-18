@@ -1,0 +1,397 @@
+import numpy as np
+import matplotlib.pyplot as plt
+from contour_parser import parse_contour
+from hot_gas_temp import calculate_parameters
+from geometric_functions import calculate_geometry
+from HeatTransferFunct import *
+from gasproperties import calculate_mu_gas, calculate_k_gas, calculate_cp_gas
+import EncoreHeatTransfer as EHT
+
+"""
+Film cooling through angled holes drilled from the regen channels into the hot wall at the
+start of the converging section.
+
+INPUTS
+----------
+        eng: Engine object from EncoreHeatTransfer (eng.OF should be the core O/F that CEA used)
+        film_frac: fraction of total fuel sent through the film holes
+        x_inj: axial location of the hole exits [m], None = 3 mm before the converging section
+        n_holes: number of film holes around the circumference
+        alpha: hole angle to the wall [deg]
+        beta: swirl angle [deg], 0 = pointing straight downstream
+        Cd: discharge coefficient of the holes
+        lip_gap, lip_len: deflector lip gap and length [m], lip_len = 0 means no lip
+        retention: fraction of the film that lands and stays on the wall
+        turb_int: core turbulence intensity, K_t = 1 + 10.2*turb_int
+        ipa_wt: IPA mass fraction of the fuel
+
+OUTPUTS
+-------
+    hole diameter, jet landing point, print angle, film effectiveness, T2 with and without film
+
+ASSUMPTIONS
+-----------
+Holes are fed from the regen channels, dP = channel pressure - local gas pressure
+Core O/F is held, film fuel is added on top
+Jet flies in a straight line (check the momentum ratio J it prints)
+Once the film lands it covers the whole circumference
+Liquid region uses the Spalding blowing correction, vapor region uses Grisson entrainment
+Wall under liquid = liquid temperature
+"""
+
+
+def dh_vap_mix(T, ipa_wt):
+    #latent heat of IPA/water at T, Watson correction on each, mass weighted [J/kg]
+    def watson(dh_nb, T_nb, Tc):
+        Tr = min(T/Tc, 0.999)
+        return dh_nb*((1 - Tr)/(1 - T_nb/Tc))**0.38
+    dh_ipa = watson(39.85e3/0.06010, 355.4, 508.3)
+    dh_h2o = watson(2257e3, 373.15, 647.1)
+    return ipa_wt*dh_ipa + (1 - ipa_wt)*dh_h2o
+
+
+def trace_jet(x, r, drdx, x0, alpha, beta, lip_gap=0.0, lip_len=0.0, step=2e-5):
+    #straight jet from the hole exit, finds where it hits the wall (or the lip)
+    al, be = np.radians(alpha), np.radians(beta)
+    r0 = np.interp(x0, x, r)
+    m0 = np.interp(x0, x, drdx)
+    n0 = np.sqrt(1 + m0**2)
+
+    #jet direction (axial, radial, tangential). alpha off the local wall, beta around it
+    jx = (np.cos(al)*np.cos(be) + np.sin(al)*m0)/n0
+    jr = (np.cos(al)*np.cos(be)*m0 - np.sin(al))/n0
+    jt = np.cos(al)*np.sin(be)
+
+    s = np.arange(1, int(0.5/step))*step
+    xj = x0 + s*jx
+    yj = r0 + s*jr
+    zj = s*jt
+    rj = np.sqrt(yj**2 + zj**2)
+    gap = np.interp(xj, x, r) - rj
+    slope = np.interp(xj, x, drdx)
+    gap_n = gap/np.sqrt(1 + slope**2)   #distance off the wall normal to it
+
+    jet = dict(jx=jx, jr=jr, jt=jt, r0=r0, print_ang=np.degrees(np.arcsin(abs(jx))),
+               lip=False, lip_gap=lip_gap, lip_len=lip_len, x0=x0)
+
+    if lip_len > 0:
+        x_lip_end = x0 + lip_len/n0
+        hit = np.where((gap_n >= lip_gap) & (xj <= x_lip_end))[0]
+        if len(hit):
+            k = hit[0]
+            jet.update(lip=True, x_land=x_lip_end, s_fly=0.0, gap_max=lip_gap, imp=np.nan,
+                       xj=xj[:k+1], rj=rj[:k+1])
+            return jet
+        print("lip too short, jet goes past it - running as no lip")
+
+    off = np.where(gap > 1e-7)[0]
+    k0 = off[0] if len(off) else 0
+    land = np.where(gap[k0:] <= 0)[0]
+    if len(land) == 0 or xj[k0 + land[0]] > x[-1]:
+        keep = xj <= x[-1]
+        jet.update(x_land=np.nan, s_fly=np.nan, gap_max=gap[keep].max(), imp=np.nan,
+                   xj=xj[keep], rj=rj[keep])
+        return jet
+
+    k = k0 + land[0]
+    #angle the jet hits the wall at
+    th = np.arctan2(zj[k], yj[k])
+    n_out = np.array([-slope[k], np.cos(th), np.sin(th)])/np.sqrt(1 + slope[k]**2)
+    imp = np.degrees(np.arcsin(np.array([jx, jr, jt]) @ n_out))
+    jet.update(x_land=xj[k], s_fly=s[k], gap_max=gap[:k].max(), imp=imp, xj=xj[:k+1], rj=rj[:k+1])
+    return jet
+
+
+def film_march(geo, ds, p_gas, T_aw, Mach, i0, W0, T_in, eng, gas, cp_liq, mdot_core, turb_int, ipa_wt, cp_vap=2200.0):
+    #liquid film then vapor layer, marching downstream from where the film lands
+    x, A = geo["x"], geo["A"]
+    mu_g, cp_g, Pr_g = gas
+    n = len(x)
+    P = 2*np.pi*np.sqrt(A/np.pi)
+    At = np.pi*(geo["D_t"]/2)**2
+    K_t = 1 + 10.2*turb_int
+
+    T_film = T_aw.copy()    #driving temp the wall sees
+    eta = np.zeros(n)
+    wet = np.zeros(n, dtype=bool)
+    T_liq = np.full(n, np.nan)
+    W_liq = np.zeros(n)
+    if W0 <= 0 or i0 >= n:
+        return T_film, eta, wet, T_liq, W_liq, i0
+
+    #liquid region
+    W = W0
+    T = T_in
+    i = i0
+    while i < n and W > 0:
+        Ts = T_sat_coolant(p_gas[i])
+        dh = dh_vap_mix(Ts, ipa_wt)
+        if T > Ts:  #pressure dropped, some flashes off
+            W -= W*cp_liq*(T - Ts)/dh
+            T = Ts
+        wet[i] = True
+        T_liq[i] = T
+        W_liq[i] = max(W, 0)
+        T_film[i] = T
+        eta[i] = 1
+        h = h_bartz(T, eng.T0, eng.gamma, Mach[i], geo["D_t"], mu_g, cp_g, Pr_g, eng.P0, eng.c_star,
+                    geo["Rc_throat_up"], At, A[i])
+        if T < Ts - 1e-6:   #still heating up
+            q = h*(T_aw[i] - T)
+            T = min(T + q*P[i]*ds[i]/(W*cp_liq), Ts)
+        else:   #boiling, with blowing correction
+            B = cp_g*(T_aw[i] - Ts)/dh
+            q = h*np.log(1 + B)/B*(T_aw[i] - Ts)
+            W -= q*P[i]*ds[i]/dh
+        i += 1
+    i_end = i
+    T_v = T_liq[i_end - 1]
+
+    #vapor region, boundary layer pulls in core gas
+    W_c = W0
+    W_bl = W0
+    for j in range(i_end, n):
+        eta[j] = W_c*cp_vap/(W_c*cp_vap + (W_bl - W_c)*cp_g)
+        T_film[j] = T_aw[j] - eta[j]*(T_aw[j] - T_v)
+        G = mdot_core/A[j]
+        W_bl += P[j]*0.1963*K_t*G*(mu_g/(W_bl/P[j]))**0.25*ds[j]
+
+    return T_film, eta, wet, T_liq, W_liq, i_end
+
+
+def wet_section(T2, A, a, b, fin_w, t_bw, T_inf, mdot, dx, L, nch, p_curr):
+    #wall wetted by liquid film: T2 is fixed, just conduct to the coolant
+    r = np.sqrt(A/np.pi)
+    u = calc_velocity(mdot, EHT.rho_fluid, a, b)
+    mu_f = viscosity_wt_temp(EHT.coolant_name, T_inf)
+    h2 = hCoolant(mu_f, EHT.k_f, EHT.cp_fluid, EHT.rho_fluid, u, a, b, L)
+    T3 = T2
+    T3_new = T2
+    Q = 0
+    for _ in range(50):
+        kc = calculate_kc(T2, T3)
+        R_bw = RthBW(kc, r, t_bw, dx, nch)
+        R_fin = RthFin(h2, kc, b, fin_w, dx)
+        R_c2 = RthConv(h2, a, dx)
+        R_fl = R_fin*R_c2/(R_fin + R_c2)
+        Q = (T2 - T_inf)/(R_bw + R_fl)
+        T3_new = T2 - Q*R_bw
+        if abs(T3_new - T3) < 1e-3:
+            break
+        T3 = T3_new
+    T_next = T_inf + Q/(mdot*EHT.cp_fluid)
+    Dh = 4*a*b/(2*(a + b))
+    f = f_chruch(Re(EHT.rho_fluid, u, Dh, mu_f), Dh, 15e-6)
+    return T2, T3_new, T_next, update_press(p_curr, f, EHT.rho_fluid, u, dx, Dh)
+
+
+def regen_march(eng, geo, a, Mach, T1, fac, mdot_fuel, mdot_film=0.0, i_tap=None, T_film=None, wet=None, T_liq=None):
+    #same march as run_engine (exit -> injector), but film bled off at i_tap and film temps on the gas side
+    x, A = geo["x"], geo["A"]
+    n = len(x)
+    dx = x[1] - x[0]
+    m_full = mdot_fuel/eng.n_channels
+    m_cut = (mdot_fuel - mdot_film)/eng.n_channels
+
+    T2 = np.zeros(n)
+    T3 = np.zeros(n)
+    T_inf = np.ones(n)*eng.T_inf_0
+    P_ch = np.zeros(n)
+    L = 0
+    for k in range(n - 1, -1, -1):
+        L += dx
+        mc = m_full if (i_tap is None or k >= i_tap) else m_cut
+        if wet is not None and wet[k]:
+            T2[k], T3[k], Tn, Pn = wet_section(T_liq[k], A[k], a[k], eng.h_c, eng.fin_width, eng.t_BW,
+                                               T_inf[k], mc, dx, L, eng.n_channels, P_ch[k])
+        else:
+            T1_k = T1[k] if T_film is None else T_film[k]/fac[k]   #so run_section's T_aw comes out as T_film
+            T2[k], T3[k], Tn, Q, Pn, u = EHT.run_section(A[k], geo["D_t"], geo["Rc_throat_up"], a[k], eng.h_c,
+                                                         eng.fin_width, eng.t_BW, eng.R, eng.gamma, eng.M, eng.P0,
+                                                         eng.T0, T1_k, T_inf[k], Mach[k], mc, eng.c_star, dx, L,
+                                                         eng.n_channels, P_ch[k])
+        if k > 0:
+            T_inf[k - 1] = Tn
+            P_ch[k - 1] = Pn
+
+    loss = P_ch[-1] - P_ch[0]
+    P_ch = P_ch + eng.P0*(1 + eng.inj_stiffness) + loss
+    return T2, T3, T_inf, P_ch
+
+
+def run_film(eng, film_frac=0.15, x_inj=None, n_holes=160, alpha=17.5, beta=30.0, Cd=0.65,
+             lip_gap=1e-3, lip_len=3.5e-3, retention=0.5, turb_int=0.10, ipa_wt=0.70, plot=True, label=""):
+    EHT.coolant_name = eng.coolant
+    EHT.cp_fluid, EHT.k_f, EHT.viscosity_fluid, EHT.rho_fluid = get_fluid_props(eng.coolant)
+    rho_l, cp_l = EHT.rho_fluid, EHT.cp_fluid
+
+    geo = parse_contour(eng.contour_file_name)
+    x, A, r, drdx = geo["x"], geo["A"], geo["r"], geo["dr_dx"]
+    dx = x[1] - x[0]
+    ds = dx*np.sqrt(1 + drdx**2)    #length along the wall
+    Mach, A_star, mdot_core, res = calculate_parameters(A, x, eng.P0, eng.T0, eng.gamma, eng.R)
+    Mach = np.array(Mach)
+    p_gas = np.array([q[4] for q in res])
+    T1 = np.array([q[5] for q in res])
+    a, P_fin, Ac_fin = calculate_geometry(A, x, eng.n_channels, eng.t_BW, eng.fin_width)
+
+    mu_g = calculate_mu_gas(eng.M, eng.T0, eng.P0)
+    cp_g = calculate_cp_gas(eng.M, eng.T0, eng.P0)
+    Pr_g = pran(cp_g, mu_g, calculate_k_gas(eng.M, eng.T0, eng.P0))
+    fac = 1 + Pr_g**(1/3)*(eng.gamma - 1)/2*Mach**2
+    T_aw = T1*fac
+
+    #fuel split, core O/F held
+    mdot_fc = mdot_core/(eng.OF + 1)
+    mdot_fuel = mdot_fc/(1 - film_frac)
+    mdot_film = film_frac*mdot_fuel
+
+    if x_inj is None:
+        x_inj = geo["x_t"] - geo["L_converging"] - 0.003
+    i_inj = int(np.argmin(abs(x - x_inj)))
+    x_inj = x[i_inj]
+
+    #no film run to compare against
+    T2_0, T3_0, Tinf_0, P_0 = regen_march(eng, geo, a, Mach, T1, fac, mdot_fc)
+
+    jet = trace_jet(x, r, drdx, x_inj, alpha, beta, lip_gap, lip_len)
+    i_land = len(x) if np.isnan(jet["x_land"]) else int(np.searchsorted(x, jet["x_land"]))
+
+    T_in = Tinf_0[i_inj]
+    dP = P_0[i_inj] - p_gas[i_inj]
+    for it in range(6):
+        A_holes = mdot_film/(Cd*np.sqrt(2*rho_l*dP))
+        d_hole = np.sqrt(4*A_holes/(np.pi*n_holes))
+        v_j = Cd*np.sqrt(2*dP/rho_l)
+
+        T_film, eta, wet, T_liq, W_liq, i_end = film_march(geo, ds, p_gas, T_aw, Mach, i_land, retention*mdot_film,
+                                                           T_in, eng, (mu_g, cp_g, Pr_g), cp_l, mdot_core, turb_int, ipa_wt)
+        if jet["lip"]:  #wall under the lip is wet
+            wet[i_inj:i_land] = True
+            T_liq[i_inj:i_land] = T_in
+            T_film[i_inj:i_land] = T_in
+            eta[i_inj:i_land] = 1
+
+        T2, T3, T_inf, P_ch = regen_march(eng, geo, a, Mach, T1, fac, mdot_fuel, mdot_film, i_inj, T_film, wet, T_liq)
+        T_in_new = T_inf[i_inj]
+        dP = P_ch[i_inj] - p_gas[i_inj]
+        if abs(T_in_new - T_in) < 0.5:
+            break
+        T_in = T_in_new
+
+    #jet checks at the hole
+    R = eng.R
+    rho_g = p_gas[i_inj]/(R*T1[i_inj])
+    u_g = Mach[i_inj]*np.sqrt(eng.gamma*R*T1[i_inj])
+    J = rho_l*v_j**2/(rho_g*u_g**2)
+    u_perp = u_g*np.sqrt(1 - jet["jx"]**2)
+    s_break = v_j*2.5*d_hole*np.sqrt(rho_l/rho_g)/u_perp   #column breakup, 2.5-3.4 in the literature
+
+    #hole geometry / printing
+    al, be = np.radians(alpha), np.radians(beta)
+    L_hole = eng.t_BW/np.sin(al)
+    a_ell = d_hole/(2*np.sin(al))
+    w_entry = 2*np.sqrt((a_ell*np.sin(be))**2 + (d_hole/2*np.cos(be))**2)
+    pitch = 2*np.pi*r[i_inj]/n_holes
+
+    i_t = geo["i_t"]
+    psi = 6894.76
+    print("\n-------- angled film holes " + label + " --------")
+    print(f"film: {mdot_film*1000:.0f} g/s ({100*film_frac:.0f}% of fuel), core O/F {eng.OF:.2f}, overall O/F {eng.OF*(1-film_frac):.2f}")
+    print(f"holes at x = {x_inj*1000:.1f} mm, r = {r[i_inj]*1000:.1f} mm, alpha {alpha:.1f} deg, beta {beta:.1f} deg")
+    print(f"dP across holes {dP/psi:.1f} psi, Cd {Cd}, {n_holes} holes of d = {d_hole*1000:.3f} mm, jet {v_j:.1f} m/s")
+    print(f"pitch {pitch*1000:.2f} mm (pitch/d = {pitch/d_hole:.1f}), {n_holes/eng.n_channels:.2f} holes per channel")
+    print(f"hole length {L_hole*1000:.2f} mm (L/d = {L_hole/d_hole:.1f}), entry width {w_entry*1000:.2f} mm vs channel width {a[i_inj]*1000:.2f} mm")
+    print(f"print angle from build plate {jet['print_ang']:.1f} deg" + ("  <-- under 45, check" if jet["print_ang"] < 45 else ""))
+    print(f"momentum ratio J = {J:.0f}" + ("  <-- low, jet will bend, straight line is off" if J < 10 else ""))
+    if jet["lip"]:
+        print(f"lip catches the jet, film starts at lip exit x = {jet['x_land']*1000:.1f} mm")
+    elif np.isnan(jet["x_land"]):
+        print("jet never comes back to the wall - no film")
+    else:
+        print(f"jet lands at x = {jet['x_land']*1000:.1f} mm after {jet['s_fly']*1000:.1f} mm of flight, "
+              f"max {jet['gap_max']*1000:.1f} mm off the wall, hits at {jet['imp']:.1f} deg")
+        if jet["s_fly"] > s_break:
+            print(f"jet breaks up after ~{s_break*1000:.1f} mm, before it lands - expect lower retention")
+    print(f"film temp in {T_in:.0f} K, liquid ends at x = {x[min(i_end, len(x)-1)]*1000:.1f} mm, eta at throat {eta[i_t]:.2f}")
+    print(f"T2 max: {T2_0.max():.0f} K no film -> {T2.max():.0f} K with film (at x = {x[np.argmax(T2)]*1000:.1f} mm)")
+    print(f"T3 max {T3.max():.0f} K, coolant max {T_inf.max():.0f} K, channel dP {(P_ch[0]-P_ch[-1])/-psi:.1f} psi")
+
+    out = dict(x=x, r=r, jet=jet, x_inj=x_inj, d_hole=d_hole, v_j=v_j, dP=dP, J=J, s_break=s_break,
+               T_aw=T_aw, T_film=T_film, eta=eta, wet=wet, W_liq=W_liq, T2=T2, T3=T3, T_inf=T_inf,
+               T2_nofilm=T2_0, P_ch=P_ch, mdot_film=mdot_film)
+    if plot:
+        plot_film(out, label)
+    return out
+
+
+def plot_film(o, label=""):
+    x, r, jet = o["x"]*1000, o["r"]*1000, o["jet"]
+    fig, ax = plt.subplots(1, 3, figsize=(17, 4.8))
+
+    ax[0].plot(x, r, "k", lw=2)
+    ax[0].plot(jet["xj"]*1000, jet["rj"]*1000, "b--", lw=1.5, label="jet")
+    if jet["lip"]:
+        xl = [jet["x0"]*1000, jet["x_land"]*1000]
+        ax[0].plot(xl, [(jet["r0"] - jet["lip_gap"])*1000]*2, color="gray", lw=3, label="lip")
+    if not np.isnan(jet["x_land"]):
+        ax[0].plot(jet["x_land"]*1000, np.interp(jet["x_land"]*1000, x, r), "ro", label="film starts")
+    ax[0].axvline(o["x_inj"]*1000, color="gray", ls=":")
+    ax[0].set_xlim(o["x_inj"]*1000 - 15, 15)
+    ax[0].set_ylim(0, r.max()*1.1)
+    ax[0].set_aspect("equal")
+    ax[0].set_xlabel("x [mm]")
+    ax[0].set_ylabel("r [mm]")
+    ax[0].set_title("hole and jet path")
+    ax[0].legend(fontsize=8)
+
+    ax[1].plot(x, o["T_aw"], color="gray", ls="--", label="T_aw core")
+    ax[1].plot(x, o["T_film"], color="tab:red", label="T_aw with film")
+    ax[1].plot(x, o["T2_nofilm"], color="tab:blue", ls=":", label="T2 no film")
+    ax[1].plot(x, o["T2"], color="tab:blue", label="T2 with film")
+    ax[1].axhline(925, color="red", ls=":", lw=1, label="925 K")
+    ax[1].set_xlabel("x [mm]")
+    ax[1].set_ylabel("T [K]")
+    ax[1].set_title("wall temps")
+    ax[1].legend(fontsize=8)
+
+    ax[2].plot(x, o["eta"], color="tab:red", label="film effectiveness")
+    ax[2].plot(x, o["W_liq"]/o["mdot_film"], color="tab:blue", label="liquid left / injected")
+    ax[2].set_ylim(0, 1.05)
+    ax[2].set_xlabel("x [mm]")
+    ax[2].set_title("film")
+    ax[2].legend(fontsize=8)
+
+    for a_ in ax[1:]:
+        a_.grid(alpha=0.3)
+        if o["wet"].any():
+            a_.axvspan(x[o["wet"]].min(), x[o["wet"]].max(), color="tab:blue", alpha=0.07)
+    fig.suptitle(f"Angled film cooling {label}")
+    fig.tight_layout()
+    fig.savefig(f"angled_film{('_' + label) if label else ''}.png", dpi=130)
+    plt.show()
+
+
+if __name__ == "__main__":
+    from Enginecontourfunc import CEA_numbers, throat_goat, full_engine_contour, export_csv
+    from EncoreHeatTransfer import Engine
+
+    psi_to_pa = 6894.76
+    m_dot = 2
+    of_core = 1
+    chamber_pressure = 464*psi_to_pa
+    CEA = CEA_numbers(chamber_pressure, of_core, 101325, m_dot)
+    [eps, chamber_temp, cp, gamma, gamma2, gamma3, ISPU, ISP, exit_mach, Thrust, c_star, MW_chamber, Y_chamber] = CEA
+
+    area_throat, Rt = throat_goat(m_dot, c_star, chamber_pressure)
+    x, y, info = full_engine_contour(Rt, eps, 23, 13, 9, 1.2, 45, 0.8, 15, 1.5, 0.382, 100, 100, 100)
+    export_csv(x, y, filepath="engine_contour.csv")
+
+    Encore = Engine(n_channels=160, c_star=c_star, t_BW=0.001, P0=chamber_pressure, T0=chamber_temp,
+                    contour_file_name="engine_contour.csv", fin_width=0.5/1000, h_c=0.001, gamma=gamma,
+                    R=8314.46/MW_chamber, M=Y_chamber, T_inf_0=300, OF=of_core, coolant="IPA70", inj_stiffness=0.20)
+
+    #with lip and swirl
+    run_film(Encore, film_frac=0.15, alpha=17.5, beta=30, lip_len=3.5e-3, label="lip")
+    #no lip
+    run_film(Encore, film_frac=0.15, alpha=17.5, beta=30, lip_len=0, label="nolip")
